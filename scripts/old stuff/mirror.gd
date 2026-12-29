@@ -3,9 +3,8 @@ extends MeshInstance3D
 ##
 ## How it works: a second camera stands at the player's eye reflected through
 ## the mirror's plane (as far behind the glass as the player is in front of
-## it), looking straight through the glass. Its view is cut to exactly the
-## mirror's rectangle (an off-centre frustum), and its near plane sits on the
-## glass, so the wall behind the mirror is never drawn. Each point of the
+## it), looking straight through the glass. Its view takes in the whole
+## glass, and its near plane sits on the glass, so the wall behind the mirror is never drawn. Each point of the
 ## glass then shows exactly what a real mirror would show at that point:
 ## step left and the room slides the right way, walk closer and you see more
 ## of it, and left and right come out swapped like in a real mirror.
@@ -32,6 +31,7 @@ const GLASS_LAYER: int = 19  ## Render layer only the glass is on, so the mirror
 @export var glass_tint: Color = Color(0.96, 0.97, 0.97)  ## A real mirror loses a little light
 @export var glass_thickness: float = 0.00635  ## A quarter inch, built out behind the reflective face
 @export var glass_edge_color: Color = Color(0.62, 0.78, 0.72)  ## The pale green edge real mirror glass has
+@export var view_distance: float = 0.0  ## How far the reflection sees (0 = as far as the player's camera)
 @export var show_debug_logs: bool = false
 
 var _material: ShaderMaterial
@@ -151,20 +151,27 @@ func _process(delta: float) -> void:
 	var cam_pos := eye - 2.0 * dist * normal
 	mirror_camera.global_transform = Transform3D(Basis(right, up, back), cam_pos)
 
-	# The whole glass is drawn, at about the screen's own pixel size: sharp up
-	# close, cheap from across the room. (Drawing only the on-screen part was
-	# tried; its edges and pixel grid shifted every time the head moved, which
-	# made the mirror's edges pulse.)
-	var rect := Vector4(-_width * 0.5, -_height * 0.5, _width * 0.5, _height * 0.5)  # (left, bottom, right, top) in metres from the centre
-	var rect_size := Vector2(rect.z - rect.x, rect.w - rect.y)
-	_fit_resolution(eye_camera, center, right, up, rect, rect_size)
+	# The camera's view is centred straight ahead of it, on the spot of the
+	# mirror's plane right in front of it, and made just big enough to take in
+	# the whole glass. (A view shifted onto the glass would waste no pixels,
+	# but Godot fits the sun's shadows to a centred view, so off to the side
+	# of the mirror the sun shone through walls in the reflection.) The view
+	# keeps the glass's shape so the picture only resizes in steps.
+	var glass := Vector4(-_width * 0.5, -_height * 0.5, _width * 0.5, _height * 0.5)  # (left, bottom, right, top) in metres from the centre
+	var to_center := center - cam_pos
+	var foot := -Vector2(to_center.dot(right), to_center.dot(up))  # Straight ahead of the camera, from the mirror's centre
+	var aspect := _width / _height
+	var half_h := maxf(maxf(absf(glass.y - foot.y), absf(glass.w - foot.y)),
+		maxf(absf(glass.x - foot.x), absf(glass.z - foot.x)) / aspect)
+	var half_w := half_h * aspect
+	var rect := Vector4(foot.x - half_w, foot.y - half_h, foot.x + half_w, foot.y + half_h)
+	# The glass's share of the picture sets how sharp it has to be overall
+	_fit_resolution(eye_camera, center, right, up, glass, 2.0 * half_h / _height)
 
-	# Cut the view to that part of the glass: the frustum's near plane is the mirror itself
-	var rect_center := center + right * (rect.x + rect.z) * 0.5 + up * (rect.y + rect.w) * 0.5
-	var to_center := rect_center - cam_pos
-	var offset := Vector2(to_center.dot(right), to_center.dot(up))
+	# The frustum's near plane is the mirror itself, so nothing behind it is drawn
 	var near := maxf(dist, 0.01)
-	mirror_camera.set_frustum(rect_size.y, offset, near, maxf(eye_camera.far, near + 1.0))
+	var far := view_distance if view_distance > 0.0 else eye_camera.far
+	mirror_camera.set_frustum(2.0 * half_h, Vector2.ZERO, near, maxf(far, near + 1.0))
 
 	# Where the picture sits on the glass, in the mesh's own space: dot(VERTEX, axis)
 	# gives metres along that axis from the mirror's centre
@@ -179,18 +186,18 @@ func _process(delta: float) -> void:
 			_debug_timer = 0.0
 			print("[Mirror] dist %.2f rect %s view %s" % [dist, rect, viewport.size])
 
-func _fit_resolution(cam: Camera3D, center: Vector3, right: Vector3, up: Vector3, rect: Vector4, rect_size: Vector2) -> void:
-	"""Size the picture so one of its pixels is about one screen pixel. It
-	changes only in big steps, and shrinks only once it's well past one, so
-	moving your head never makes it flicker between sizes."""
+func _fit_resolution(cam: Camera3D, center: Vector3, right: Vector3, up: Vector3, glass: Vector4, picture_per_glass: float) -> void:
+	"""Size the picture so one of its pixels is about one screen pixel on the
+	glass. It changes only in big steps, and shrinks only once it's well past
+	one, so moving your head never makes it flicker between sizes."""
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for c in [Vector2(rect.x, rect.y), Vector2(rect.z, rect.y), Vector2(rect.x, rect.w), Vector2(rect.z, rect.w)]:
+	for c in [Vector2(glass.x, glass.y), Vector2(glass.z, glass.y), Vector2(glass.x, glass.w), Vector2(glass.z, glass.w)]:
 		var sp := cam.unproject_position(center + right * c.x + up * c.y)
 		lo = lo.min(sp)
 		hi = hi.max(sp)
-	var aspect := rect_size.x / rect_size.y
-	var px := maxf(hi.y - lo.y, (hi.x - lo.x) / aspect) * resolution_scale
+	var aspect := _width / _height
+	var px := maxf(hi.y - lo.y, (hi.x - lo.x) / aspect) * picture_per_glass * resolution_scale
 	var cap := float(max_resolution)
 	if aspect > 1.0:
 		cap /= aspect  # Keep the long side under the cap
