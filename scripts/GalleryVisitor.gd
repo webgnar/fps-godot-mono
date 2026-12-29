@@ -19,6 +19,9 @@ enum State { IDLE, CHOOSING, WALKING, VIEWING, DANCING }
 ## Once the Hall of Fame door is open, the chance that each new pick is a Hall of Fame
 ## painting instead of something in the gallery.
 @export_range(0.0, 1.0) var hall_of_fame_visit_chance: float = 0.5
+## Chance that each new pick is a spot on the balcony at the top of the ramp, looking
+## out over the gallery (Marker3Ds in the "gallery_overlook" group).
+@export_range(0.0, 1.0) var balcony_visit_chance: float = 0.15
 @export var new_room_min_z: float = 33.2  ## world Z past the FAR face of the "wall south" doorway — anything past this is the expanded room. The wall centres on 32.66 and is 0.98 thick, so it spans 32.17..33.15; this has to sit past 33.15, not before it. At the old 30.0 ("doorway minus some margin") a 2.17m strip of ordinary gallery floor along the inside of the south wall counted as the expanded room, and any visitor standing in it routed itself to a doorway waypoint behind the still-solid wall
 
 const GRAVITY := 9.8
@@ -26,12 +29,13 @@ const GRAVITY := 9.8
 const STUCK_CHECK_INTERVAL := 3.0  ## seconds of walking between progress checks
 const STUCK_MIN_PROGRESS := 0.5    ## metres that must be covered in that window
 const PATH_HEIGHT_OFFSET := -0.75  ## see _ready
-const MAX_WALK_SLOPE := deg_to_rad(12.0)  ## steeper floor than this = on the ramp, walk off it
+const MAX_WALK_SLOPE := deg_to_rad(12.0)  ## steeper than this, with the path far below = off the walk map on a ramp
 
 const DIALOGUE_COOLDOWN = 60.0
 
 const HOF_PAINTING_GROUP := "hall_of_fame_painting"  ## hall_of_fame_gallery.gd GROUP_SPAWNED
-const HOF_NAV_GROUP := "hall_of_fame_nav"  ## HallOfFameNav region in world.tscn
+const HOF_NAV_GROUP := "hall_of_fame_nav"
+const OVERLOOK_GROUP := "gallery_overlook"  ## balcony spots at the top of the ramp, world.tscn  ## HallOfFameNav region in world.tscn
 
 const FALLBACK_LINES = [
 	"Just checking the place out.",
@@ -653,16 +657,19 @@ func _update_walking(delta: float) -> void:
 			Vector2(_last_attraction.global_position.x, _last_attraction.global_position.z))
 		# Same-side check: a Hall of Fame painting on the far face of the gallery's north wall
 		# can be within stop_distance of a visitor still in the gallery.
-		if flat_dist <= stop_distance and _is_in_hall_of_fame(global_position) == _is_in_hall_of_fame(_nav_agent.target_position):
+		# and a balcony spot is right above part of the gallery floor.
+		var same_level := absf(_last_attraction.global_position.y - global_position.y) < 3.0
+		if flat_dist <= stop_distance and same_level and _is_in_hall_of_fame(global_position) == _is_in_hall_of_fame(_nav_agent.target_position):
 			_enter_viewing()
 			return
 
 	var next_pos: Vector3 = _nav_agent.get_next_path_position()
 	var dir: Vector3 = (next_pos - global_position)
-	# Visitors only ever walk flat floor. If one has ended up on a slope (the ramp up to the
-	# studio), its path points sit on the floor below it, so following them just pushes it
-	# into the ramp's rail forever. Walk straight downhill until it's back on flat floor.
-	if is_on_floor() and get_floor_angle() > MAX_WALK_SLOPE:
+	# Off the walk map on a slope (e.g. the second ramp up to the studio): the path points sit
+	# far below, so following them just pushes the visitor into a rail forever. Walk straight
+	# downhill until it's back on the walk map. On the balcony ramp itself the next path point
+	# is right at its feet, so this doesn't kick in.
+	if is_on_floor() and get_floor_angle() > MAX_WALK_SLOPE and next_pos.y < global_position.y + PATH_HEIGHT_OFFSET - 1.5:
 		dir = get_floor_normal()
 	dir.y = 0.0
 	var dir_len := dir.length()
@@ -755,7 +762,11 @@ func _choose_next_attraction() -> void:
 	_state = State.CHOOSING
 	var all_attractions := _get_attraction_nodes()
 	var hof_paintings := _get_hall_of_fame_paintings()
-	if not hof_paintings.is_empty() and (all_attractions.is_empty() or randf() < hall_of_fame_visit_chance):
+	var overlooks := _get_balcony_overlooks()
+	var roll := randf()
+	if not overlooks.is_empty() and roll < balcony_visit_chance:
+		all_attractions = overlooks
+	elif not hof_paintings.is_empty() and (all_attractions.is_empty() or roll < balcony_visit_chance + (1.0 - balcony_visit_chance) * hall_of_fame_visit_chance):
 		all_attractions = hof_paintings
 
 	var candidates: Array[Node3D] = all_attractions.filter(
@@ -834,6 +845,14 @@ func _is_in_hall_of_fame(pos: Vector3) -> bool:
 		return false
 	var map := _nav_agent.get_navigation_map()
 	return NavigationServer3D.map_get_closest_point_owner(map, pos) == region.get_rid()
+
+
+func _get_balcony_overlooks() -> Array[Node3D]:
+	var result: Array[Node3D] = []
+	for node in get_tree().get_nodes_in_group(OVERLOOK_GROUP):
+		if node is Node3D:
+			result.append(node)
+	return result
 
 
 ## Hall of Fame paintings visitors may go and look at: none until the HOF door is open.
