@@ -53,6 +53,8 @@ var _selected_skin_key: String = ""
 
 ## True while load_world_state is spread over frames; saving waits for it
 var _restoring: bool = false
+## Painting images decoding in parallel during a restore: path -> {image, result, task}
+var _image_prefetch: Dictionary = {}
 
 func _ready():
 	_ensure_directories()
@@ -572,10 +574,19 @@ func _load_world_state(world_root: Node3D) -> void:
 	var paintings_array = save_data.get("paintings", [])
 	var paintings_loaded = 0
 
+	# Start decoding every painting image at once (worker threads), instead of
+	# one at a time as each painting is placed
+	for painting_data in paintings_array:
+		if painting_data is Dictionary:
+			for key in ["texture_path", "signature_texture_path"]:
+				_prefetch_image(str(painting_data.get(key, "")))
+
 	for painting_data in paintings_array:
 		if await _load_painting(world_root, painting_data, nail_id_map):
 			paintings_loaded += 1
 		await get_tree().process_frame
+
+	_finish_prefetch()
 
 	# Remove any _shipped_paintings entries whose ID is now tracked as a live node.
 	# Old save files (created before the gallery was added) may have entries in both
@@ -897,7 +908,31 @@ func _load_painting(world_root: Node3D, painting_data: Dictionary, nail_id_map: 
 
 	return true
 
+func _prefetch_image(path: String) -> void:
+	if path == "" or _image_prefetch.has(path) or not FileAccess.file_exists(path):
+		return
+	var entry := {"image": Image.new(), "result": [ERR_BUG]}
+	var image: Image = entry.image
+	var result: Array = entry.result
+	entry.task = WorkerThreadPool.add_task(func(): result[0] = image.load(path), false, "WorldStateManager image prefetch")
+	_image_prefetch[path] = entry
+
+func _finish_prefetch() -> void:
+	"""Wait out any decode nobody picked up (e.g. a painting that failed to load)"""
+	for entry in _image_prefetch.values():
+		WorkerThreadPool.wait_for_task_completion(entry.task)
+	_image_prefetch.clear()
+
 func _load_image_in_background(image: Image, path: String) -> Error:
+	if _image_prefetch.has(path):
+		var entry = _image_prefetch[path]
+		_image_prefetch.erase(path)
+		while not WorkerThreadPool.is_task_completed(entry.task):
+			await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(entry.task)
+		if entry.result[0] == OK:
+			image.copy_from(entry.image)
+		return entry.result[0]
 	var result := [ERR_BUG]
 	var task = WorkerThreadPool.add_task(func(): result[0] = image.load(path), false, "WorldStateManager image load")
 	while not WorkerThreadPool.is_task_completed(task):

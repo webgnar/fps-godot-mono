@@ -29,7 +29,20 @@ const DEFAULT_EXPECTED_TIME: float = 10.0 ## Seconds the screen is expected to s
 const MIN_STICKER_RATE: float = 5.0      ## Stickers per second, so the screen never looks stuck
 const MAX_STICKERS_PER_FRAME: int = 3    ## No bursts, even after a long frame
 const FLUSH_TIME: float = 0.6            ## Once everything is ready, leftover chunk stickers go down over this long
-const FLUSH_TIMEOUT: float = 1.5
+const STEP_FONT_SIZE: int = 40
+const STEP_OFFSET: float = 130.0          ## Step line sits this far below the screen's center
+## What the player reads under LOADING... for each step of the load
+const STEP_TEXT := {
+	"load": "Unpacking the studio",
+	"instantiate": "Building the studio",
+	"enter tree": "Opening the doors",
+	"save restore": "Hanging your paintings",
+	"material warm-up": "Mixing the paints",
+	"shader sweep": "Checking the light",
+	"settle": "Sweeping the floor",
+	"flush": "Here we go",
+}
+const FLUSH_TIMEOUT: float = 0.3      ## Leftover stickers are cosmetic: never hold the reveal long for them
 const STATS_PATH = "user://loading_screen.cfg"
 const MAX_STICKERS: int = 400            ## Oldest stickers get peeled off past this
 const MAX_CHUNKS: int = 3000             ## Cap on how many dependencies get tracked
@@ -67,6 +80,7 @@ var is_loading: bool = false
 var _root: Control
 var _sticker_layer: Node2D
 var _label: Label
+var _step_label: Label  ## Small line under LOADING... saying what the game is doing
 var _art_material: ShaderMaterial
 var _was_muted: bool = false  ## Master bus mute state before the screen went up
 var _textures: Array[Texture2D] = []
@@ -121,6 +135,18 @@ func _ready() -> void:
 	_root.add_child(_label)
 	_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	_step_label = Label.new()
+	_step_label.add_theme_font_override("font", load("res://fonts/studio-sim.ttf"))
+	_step_label.add_theme_font_size_override("font_size", STEP_FONT_SIZE)
+	_step_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	_step_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_step_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_step_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_step_label)
+	_step_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_step_label.offset_top = STEP_OFFSET
+	_step_label.offset_bottom = STEP_OFFSET
+
 	var art_shader = Shader.new()
 	art_shader.code = ART_SHADER
 	_art_material = ShaderMaterial.new()
@@ -159,7 +185,7 @@ func load_scene(scene_path: String) -> void:
 	_start_animation()
 	var phase_at = Time.get_ticks_msec()
 	var timings := []
-	_phase = "load"
+	_set_phase("load")
 	_longest_frame_ms = 0.0
 	_longest_frame_phase = ""
 	_last_frame_us = Time.get_ticks_usec()
@@ -186,13 +212,13 @@ func load_scene(scene_path: String) -> void:
 		return
 	_collect_loaded_chunks(true)
 	phase_at = _log_phase(timings, "load", phase_at)
-	_phase = "instantiate"
+	_set_phase("instantiate")
 
 	# 2. Build the scene's nodes on a worker thread (allowed for nodes outside
 	# the tree), so the stickers keep moving; then enter it on the main thread
 	var instance = await _instantiate_in_background(scene)
 	phase_at = _log_phase(timings, "instantiate", phase_at)
-	_phase = "enter tree"
+	_set_phase("enter tree")
 	if instance == null:
 		push_error("LoadingScreen: Failed to instantiate scene: %s" % scene_path)
 		_finish(input_was_enabled)
@@ -205,6 +231,8 @@ func load_scene(scene_path: String) -> void:
 	var restore_done := [false]
 	if WorldStateManager:
 		WorldStateManager.restore_finished.connect(func(): restore_done[0] = true, CONNECT_ONE_SHOT)
+	# Entering the tree holds up a whole frame: get the step's text on screen first
+	await RenderingServer.frame_post_draw
 	var error = get_tree().change_scene_to_node(instance)
 	if error != OK:
 		push_error("LoadingScreen: Failed to change scene (Error code: %d)" % error)
@@ -219,27 +247,27 @@ func load_scene(scene_path: String) -> void:
 
 	# The save restore spreads over frames (paintings, stickers, bought props,
 	# visitors). Wait for it so the warm-up sees everything that will be on show.
-	_phase = "save restore"
+	_set_phase("save restore")
 	await _wait_for_restore(restore_done)
 	phase_at = _log_phase(timings, "save restore", phase_at)
 
 	# 3. Compile every material now, a few per frame, not mid-play
-	_phase = "material warm-up"
+	_set_phase("material warm-up")
 	var warmed = await _warm_up_materials()
 	phase_at = _log_phase(timings, "material warm-up (%d)" % warmed, phase_at)
 	_release_3d()  # In case there was nothing to warm up
 	_resume_scene_views()
 
 	# Then look all the way around the player for anything still uncompiled
-	_phase = "shader sweep"
+	_set_phase("shader sweep")
 	await _warm_up_shaders()
 	phase_at = _log_phase(timings, "shader sweep", phase_at)
-	_phase = "settle"
+	_set_phase("settle")
 
 	# 4. Hold until the world runs smoothly (first-frame scripts, streaming, etc.)
 	await _wait_for_smooth_frames()
 	phase_at = _log_phase(timings, "settle", phase_at)
-	_phase = "flush"
+	_set_phase("flush")
 
 	# Leftover chunk stickers go down quickly, then reveal
 	_flushing = true
@@ -258,6 +286,10 @@ func load_scene(scene_path: String) -> void:
 		DebugLogger.write_log(summary)
 
 	_finish(input_was_enabled)
+
+func _set_phase(phase: String) -> void:
+	_phase = phase
+	_step_label.text = STEP_TEXT.get(phase, "")
 
 func _log_phase(timings: Array, phase: String, since: int) -> int:
 	var now = Time.get_ticks_msec()
@@ -639,6 +671,7 @@ func _start_animation() -> void:
 		child.queue_free()
 	_root.modulate.a = 0.0
 	_folder_spots.clear()
+	_step_label.text = ""
 	_shown_at = Time.get_ticks_msec()
 	_expected_time = _load_expected_time()
 	_sticker_allowance = 0.0
@@ -690,11 +723,17 @@ func _process(delta: float) -> void:
 	_label.visible_characters = 7 + int(_dots_timer * 3.0) % 4
 
 func _text_rect() -> Rect2:
-	"""Screen area the LOADING text covers, including the dots"""
+	"""Screen area the LOADING text and the step line cover"""
 	var font = _label.get_theme_font("font")
 	var font_size = _label.get_theme_font_size("font_size")
 	var text_size = font.get_string_size("LOADING...", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	return Rect2(_root.size * 0.5 - text_size * 0.5, text_size)
+	var rect = Rect2(_root.size * 0.5 - text_size * 0.5, text_size)
+	# The step line under it, at its widest
+	var step_size = Vector2.ZERO
+	for step in STEP_TEXT.values():
+		step_size = step_size.max(font.get_string_size(step, HORIZONTAL_ALIGNMENT_LEFT, -1, STEP_FONT_SIZE))
+	var step_center = _root.size * 0.5 + Vector2(0, STEP_OFFSET)
+	return rect.merge(Rect2(step_center - step_size * 0.5, step_size))
 
 func _clear_of_text(spot: Vector2, radius: float) -> bool:
 	"""Whether a sticker's bounding circle stays off the text"""
