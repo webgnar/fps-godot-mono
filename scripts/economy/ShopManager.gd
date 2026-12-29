@@ -655,6 +655,10 @@ func _build_catalog() -> void:
 	# The paint plotter: sold whole. Its parts stay in the catalog, unlisted,
 	# because each one is its own prop on the wall (see PlotterParts)
 	_catalog.append(_PLOTTER_PARTS.WHOLE.duplicate())
+	# No longer sold, but old saves own it: known, unlisted, nothing to show
+	var blueprints: Dictionary = _PLOTTER_PARTS.BLUEPRINTS.duplicate()
+	blueprints["shop_hidden"] = true
+	_catalog.append(blueprints)
 	for part in _PLOTTER_PARTS.PARTS:
 		var entry: Dictionary = part.duplicate()
 		entry["shop_hidden"] = true
