@@ -280,8 +280,9 @@ func _transition_to_game(scene_path: String, wipe_data: bool) -> void:
 	if wipe_data:
 		_wipe_save_data()
 
-	# Start loading the next scene in the background while animations play
-	LoadingScreen.begin_preload(scene_path)
+	# Don't start loading the world here. On Godot 4.8 a background load running
+	# under the title's 3D scene froze the game mid stand-up (Steam reports,
+	# Dec 2026): the loading screen starts it once it covers the screen.
 
 	# Disconnect chaining signal so stopping doesn't start "pan"
 	if camera_anim.animation_finished.is_connected(_on_camera_animation_finished):
