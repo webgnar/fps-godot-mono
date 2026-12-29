@@ -560,11 +560,16 @@ func _finalize_painting(instance: Node, entry: Dictionary, placement: Dictionary
 	instance.global_transform = _build_standing_transform(placement["position"], placement["wall_dir"], placement["facing"])
 	_disable_backface_culling(instance)
 
+	var title := _string_or(entry, "title", "Untitled")
+	var artist := _string_or(entry, "artistName", "Unknown Artist")
+	# Read by GalleryVisitor so visitors can talk about the painting they're looking at.
+	instance.set_meta("hof_id", painting_id)
+	instance.set_meta("hof_title", title)
+	instance.set_meta("hof_artist", artist)
+
 	if not show_labels:
 		return
 
-	var title := _string_or(entry, "title", "Untitled")
-	var artist := _string_or(entry, "artistName", "Unknown Artist")
 	var statement := _string_or(entry, "artistStatement", "")
 
 	var label := Label3D.new()

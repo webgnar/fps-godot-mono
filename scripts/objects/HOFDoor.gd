@@ -10,6 +10,7 @@ class_name HOFDoor
 signal unlocked
 
 const UNLOCK_FLAG: String = "hof_door_unlocked"
+const GROUP: String = "hof_door"
 const ACHIEVEMENT_ID: String = "ACH_HALL_OF_FAME"
 
 @export var basketball_hoop: BasketballHoop
@@ -20,8 +21,14 @@ const ACHIEVEMENT_ID: String = "ACH_HALL_OF_FAME"
 var _is_unlocked: bool = false
 var _is_open: bool = false
 var _sfx: AudioStreamPlayer3D
+## Lets gallery visitors path through the doorway into the Hall of Fame. Off until the door opens.
+var _nav_link: NavigationLink3D
 
 func _ready() -> void:
+	add_to_group(GROUP)
+	_nav_link = get_node_or_null("HOFDoorNavLink") as NavigationLink3D
+	if _nav_link:
+		_nav_link.enabled = false
 	if not basketball_hoop:
 		basketball_hoop = get_tree().get_first_node_in_group("basketball_hoop") as BasketballHoop
 	if not animation_player:
@@ -75,6 +82,7 @@ func open_door() -> void:
 	if not _is_unlocked or _is_open:
 		return
 	_is_open = true
+	_set_nav_link_enabled(true)
 	print("[HOFDoor] Door opened")
 	SteamManager.unlock_achievement(ACHIEVEMENT_ID)
 	if animation_player and animation_player.has_animation(open_animation_name):
@@ -84,9 +92,14 @@ func open_door() -> void:
 
 func _snap_open() -> void:
 	_is_open = true
+	_set_nav_link_enabled(true)
 	# Retroactive — covers saves where the door was already unlocked before this
 	# achievement existed. unlock_achievement() is idempotent.
 	SteamManager.unlock_achievement(ACHIEVEMENT_ID)
 	if animation_player and animation_player.has_animation(open_animation_name):
 		animation_player.play(open_animation_name)
 		animation_player.seek(animation_player.current_animation_length, true)
+
+func _set_nav_link_enabled(on: bool) -> void:
+	if _nav_link:
+		_nav_link.enabled = on
