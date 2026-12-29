@@ -16,8 +16,9 @@ extends CanvasLayer
 ## never drawn all at once while the screen is up: 3D drawing stays off until a
 ## camera has looked at one object of each distinct material, a few per frame
 ## with everything else hidden from it, and only then does the full sweep run.
-## Usage: LoadingScreen.begin_preload(path) as early as possible (optional),
-##        then await LoadingScreen.load_scene(path)
+## Usage: await LoadingScreen.load_scene(path). begin_preload(path) can start
+##        the load earlier, but nothing calls it before the screen is up (see
+##        begin_preload for why).
 
 signal finished
 
@@ -71,7 +72,9 @@ var _was_muted: bool = false  ## Master bus mute state before the screen went up
 var _textures: Array[Texture2D] = []
 var _scan_task: int = -1
 var _watch: Array = []          ## Chunks not loaded yet: {path, size, folder}
-var _watch_cursor: int = 0
+var _load_progress: float = 0.0  ## 0..1 from the loader, paces chunk stickers
+var _watch_total: int = 0       ## Chunks the scan found
+var _watch_released: int = 0    ## Of those, how many have gone to the sticker queue
 var _chunk_queue: Array = []    ## Loaded chunks waiting for their sticker
 var _folder_spots: Dictionary = {}
 var _shown_at: int = 0
@@ -130,8 +133,13 @@ func begin_preload(scene_path: String) -> void:
 	"""Start loading a scene on background threads. Safe to call more than once.
 	Also starts tracking its chunks, so ones that finish before the screen shows
 	still get their sticker."""
+	# One loader thread, no sub-threads. Godot 4.8 can deadlock when a threaded
+	# load fans out over the whole worker pool (every worker waits on work only
+	# a free worker could do, and the main thread blocks on the loader's locks):
+	# the game froze for good mid stand-up on New Game/Continue (Steam Deck,
+	# Windows; godotengine/godot#126500, #125989, #122536).
 	if ResourceLoader.load_threaded_get_status(scene_path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		ResourceLoader.load_threaded_request(scene_path, "", true)
+		ResourceLoader.load_threaded_request(scene_path, "", false)
 	if _scan_task == -1 and _watch.is_empty() and _chunk_queue.is_empty():
 		_scan_task = WorkerThreadPool.add_task(_scan_chunks.bind(scene_path), false, "LoadingScreen chunk scan")
 		set_process(true)
@@ -164,8 +172,12 @@ func load_scene(scene_path: String) -> void:
 	AudioServer.set_bus_mute(0, true)
 
 	# 1. Background-thread load
+	_load_progress = 0.0
 	begin_preload(scene_path)
-	while ResourceLoader.load_threaded_get_status(scene_path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	var progress := []
+	while ResourceLoader.load_threaded_get_status(scene_path, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		if not progress.is_empty():
+			_load_progress = progress[0]
 		await get_tree().process_frame
 	var scene = ResourceLoader.load_threaded_get(scene_path) as PackedScene
 	if scene == null:
@@ -599,23 +611,21 @@ func _collect_loaded_chunks(take_all: bool = false) -> void:
 			return
 		WorkerThreadPool.wait_for_task_completion(_scan_task)
 		_scan_task = -1
+		_watch_total = _watch.size()
+		_watch_released = 0
 	if _watch.is_empty():
 		return
 	if take_all:
 		_chunk_queue.append_array(_watch)
 		_watch.clear()
 		return
-	var checks = mini(64, _watch.size())
-	for i in range(checks):
-		_watch_cursor = _watch_cursor % _watch.size()
-		var chunk = _watch[_watch_cursor]
-		if ResourceLoader.has_cached(chunk.path):
-			_chunk_queue.append(chunk)
-			_watch.remove_at(_watch_cursor)
-			if _watch.is_empty():
-				return
-		else:
-			_watch_cursor += 1
+	# Release chunks in step with the loader's own progress. (This used to ask
+	# ResourceLoader.has_cached() about 64 files a frame, which takes the
+	# resource cache lock the loader thread works under, on the main thread.)
+	var due = int(_watch_total * clampf(_load_progress, 0.0, 1.0)) - _watch_released
+	for i in range(mini(due, _watch.size())):
+		_chunk_queue.append(_watch.pop_front())
+		_watch_released += 1
 
 # --- Sticker animation ---
 
