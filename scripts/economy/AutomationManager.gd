@@ -19,6 +19,13 @@ const ASSISTANT_MAX_BONUS: int = 150     # cap: ASSISTANT_PAYOUT * 10 * 0.15
 ## studio = the autoplay bot's studio rounds, hall_of_fame = the bot's style
 ## before that (branch autoplay-painter-v1), random = random stickers anywhere
 const ASSISTANT_STYLES: Array[String] = ["studio", "hall_of_fame", "random", "aerial_map"]
+## The player can ask the assistant in chat to speed up or slow down his sticker
+## pace for a while (zack 2026-12-29). Each step doubles or halves it.
+const PACE_STEP: float = 2.0            # how much one "faster" or "slower" changes the pace (2 = twice as fast / half as fast)
+const PACE_MAX_STEPS: int = 2           # most steps either way ("even faster" stacks up to this)
+const PACE_SECONDS: float = 300.0       # how long a pace change lasts before he goes back to his visitor pace (5 minutes)
+var _pace_steps: int = 0                # + faster, - slower; not saved, it's only for a few minutes
+var _pace_until_msec: int = 0
 
 # Audio
 @export var payout_sound: AudioStream  # Sound played when assistant completes painting
@@ -29,6 +36,7 @@ signal assistant_purchased
 signal assistant_payout(amount: int)
 signal assistant_progress(time_remaining: float, progress_percent: float)
 signal assistant_style_changed(style: String)
+signal assistant_pace_changed
 
 func _ready():
 	print("AutomationManager: Initialized")
@@ -125,6 +133,33 @@ func get_assistant_status() -> Dictionary:
 		"time_remaining": ASSISTANT_INTERVAL - assistant_timer if studio_assistant_active else 0.0,
 		"progress_percent": (assistant_timer / ASSISTANT_INTERVAL) * 100.0 if studio_assistant_active else 0.0
 	}
+
+func change_assistant_pace(change: String) -> bool:
+	"""Apply a pace request from the assistant chat: "faster", "slower" or
+	"normal". Returns true if it was applied."""
+	match change:
+		"faster": _pace_steps = clampi(get_assistant_pace_steps() + 1, -PACE_MAX_STEPS, PACE_MAX_STEPS)
+		"slower": _pace_steps = clampi(get_assistant_pace_steps() - 1, -PACE_MAX_STEPS, PACE_MAX_STEPS)
+		"normal": _pace_steps = 0
+		_: return false
+	_pace_until_msec = Time.get_ticks_msec() + int(PACE_SECONDS * 1000.0) if _pace_steps != 0 else 0
+	assistant_pace_changed.emit()
+	return true
+
+func get_assistant_pace_steps() -> int:
+	"""Steps faster (+) or slower (-) the player asked for, 0 once it ran out."""
+	if _pace_steps != 0 and Time.get_ticks_msec() >= _pace_until_msec:
+		_pace_steps = 0
+	return _pace_steps
+
+func get_assistant_pace_seconds_left() -> float:
+	if get_assistant_pace_steps() == 0:
+		return 0.0
+	return (_pace_until_msec - Time.get_ticks_msec()) / 1000.0
+
+func get_assistant_pace_factor() -> float:
+	"""Multiply the sticker interval by this (0.5 = twice as fast)."""
+	return pow(PACE_STEP, -get_assistant_pace_steps())
 
 func next_assistant_style() -> String:
 	"""Step to the next painting style. The assistant switches on its next sticker."""
