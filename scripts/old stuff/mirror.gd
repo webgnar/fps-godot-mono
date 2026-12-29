@@ -17,9 +17,9 @@ extends MeshInstance3D
 ## unlit and places it by the mirror's own shape.
 ##
 ## It only draws while the player is in front of it and the mirror is on
-## screen, so it costs nothing elsewhere in the studio (Steam Deck). And it
-## only draws the part of the glass that's on screen, at about one picture
-## pixel per screen pixel: sharp up close, cheap from far away.
+## screen, so it costs nothing elsewhere in the studio (Steam Deck). Its
+## picture is about one pixel per screen pixel (in big steps): sharp up
+## close, cheap from far away.
 
 const MIRROR_SHADER := preload("res://shaders/mirror_surface.gdshader")
 const GLASS_LAYER: int = 19  ## Render layer only the glass is on, so the mirror camera doesn't see itself
@@ -151,9 +151,11 @@ func _process(delta: float) -> void:
 	var cam_pos := eye - 2.0 * dist * normal
 	mirror_camera.global_transform = Transform3D(Basis(right, up, back), cam_pos)
 
-	# Only the part of the glass that's on screen gets drawn, at about the
-	# screen's own pixel size: sharp up close, cheap from across the room
-	var rect := _visible_rect(eye_camera, center, right, up)  # (left, bottom, right, top) in metres from the centre
+	# The whole glass is drawn, at about the screen's own pixel size: sharp up
+	# close, cheap from across the room. (Drawing only the on-screen part was
+	# tried; its edges and pixel grid shifted every time the head moved, which
+	# made the mirror's edges pulse.)
+	var rect := Vector4(-_width * 0.5, -_height * 0.5, _width * 0.5, _height * 0.5)  # (left, bottom, right, top) in metres from the centre
 	var rect_size := Vector2(rect.z - rect.x, rect.w - rect.y)
 	_fit_resolution(eye_camera, center, right, up, rect, rect_size)
 
@@ -177,60 +179,27 @@ func _process(delta: float) -> void:
 			_debug_timer = 0.0
 			print("[Mirror] dist %.2f rect %s view %s" % [dist, rect, viewport.size])
 
-func _visible_rect(cam: Camera3D, center: Vector3, right: Vector3, up: Vector3) -> Vector4:
-	"""The part of the glass the player can see, as (left, bottom, right, top)
-	in metres from its centre along the picture's right/up. Where the screen's
-	corners land on the mirror's plane bounds it; if a corner looks away from
-	the plane the whole glass is used."""
-	var full := Vector4(-_width * 0.5, -_height * 0.5, _width * 0.5, _height * 0.5)
-	var normal := right.cross(up).normalized()
-	var screen := cam.get_viewport().get_visible_rect().size
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	for corner in [Vector2.ZERO, Vector2(screen.x, 0), Vector2(0, screen.y), screen]:
-		var from := cam.project_ray_origin(corner)
-		var dir := cam.project_ray_normal(corner)
-		var denom := dir.dot(normal)
-		if absf(denom) < 0.0001:
-			return full
-		var hit_t := (center - from).dot(normal) / denom
-		if hit_t <= 0.0:
-			return full
-		var hit := from + dir * hit_t - center
-		var p := Vector2(hit.dot(right), hit.dot(up))
-		lo = lo.min(p)
-		hi = hi.max(p)
-	var margin := 0.02 * maxf(_width, _height)
-	var r := Vector4(maxf(lo.x - margin, full.x), maxf(lo.y - margin, full.y),
-		minf(hi.x + margin, full.z), minf(hi.y + margin, full.w))
-	if r.z - r.x < 0.01 or r.w - r.y < 0.01:
-		return full
-	return r
-
 func _fit_resolution(cam: Camera3D, center: Vector3, right: Vector3, up: Vector3, rect: Vector4, rect_size: Vector2) -> void:
 	"""Size the picture so one of its pixels is about one screen pixel. It
-	only changes in steps, since resizing the picture every frame would be slow."""
+	changes only in big steps, and shrinks only once it's well past one, so
+	moving your head never makes it flicker between sizes."""
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
 	for c in [Vector2(rect.x, rect.y), Vector2(rect.z, rect.y), Vector2(rect.x, rect.w), Vector2(rect.z, rect.w)]:
 		var sp := cam.unproject_position(center + right * c.x + up * c.y)
 		lo = lo.min(sp)
 		hi = hi.max(sp)
-	var screen := cam.get_viewport().get_visible_rect().size
-	var cap := maxf(64.0, minf(float(max_resolution), maxf(screen.x, screen.y)) * resolution_scale)
-	var px := clampf(maxf(hi.y - lo.y, (hi.x - lo.x) * rect_size.y / rect_size.x) * resolution_scale, 64.0, cap)
 	var aspect := rect_size.x / rect_size.y
-	if px * aspect > cap:
-		px = cap / aspect  # A wide strip of glass: keep the long side under the cap too
-	var h := maxi(16, int(ceil(px / 32.0) * 32.0))
-	var w := maxi(16, int(round(h * aspect)))
-	var size := Vector2i(w, h)
-	var current := viewport.size
-	if current == size:
-		return
-	# Grow straight away (no blur up close); shrink only once well past the step
-	if h > current.y or h < current.y * 0.75 or absf(float(w) / h - float(current.x) / current.y) > 0.02:
-		viewport.size = size
+	var px := maxf(hi.y - lo.y, (hi.x - lo.x) / aspect) * resolution_scale
+	var cap := float(max_resolution)
+	if aspect > 1.0:
+		cap /= aspect  # Keep the long side under the cap
+	var current := viewport.size.y
+	var step := 160
+	var wanted := clampi(int(ceil(px / step)) * step, step, maxi(step, int(cap)))
+	# Grow as soon as it's needed (no blur up close); shrink only once well past the step
+	if wanted > current or wanted < current * 0.6:
+		viewport.size = Vector2i(maxi(16, int(round(wanted * aspect))), wanted)
 
 func _on_screen(cam: Camera3D) -> bool:
 	"""True unless all four corners of the glass are outside one edge of the

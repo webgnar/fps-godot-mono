@@ -2537,7 +2537,7 @@ show_debug_logs = false
 metadata/shop_item_id = "mirror"
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="mirror" unique_id=399456008]
-transform = Transform3D(-1, 8.723369e-08, -9.650767e-08, -8.6664585e-08, -0.99998266, -0.0058816895, -9.701908e-08, -0.0058816895, 0.99998266, 0, -0.016898632, 0.0017153025)
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, -0.0079, 0)
 mesh = SubResource("PlaneMesh_1v02h")
 surface_material_override/0 = SubResource("StandardMaterial3D_l137e")
 
