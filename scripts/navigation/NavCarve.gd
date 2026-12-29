@@ -114,7 +114,7 @@ static func _rebake_all(tree: SceneTree) -> void:
 			for c in local_corners:
 				fp_box = fp_box.expand(c)
 			fp_box.size.y = fp["top"] - fp["bottom"]
-			if bounds.grow(0.5).intersects(fp_box):
+			if bounds.grow(0.5).intersects(fp_box) and _stands_on_region(region, fp["corners"]):
 				mine.append({"corners": local_corners, "bottom": bottom, "height": fp["top"] - fp["bottom"]})
 
 		var generation: int = _bake_generation.get(id, 0) + 1
@@ -140,6 +140,25 @@ static func _rebake_all(tree: SceneTree) -> void:
 			# Only the latest request for this region wins if bakes overlap.
 			if is_instance_valid(region) and _bake_generation.get(id, 0) == generation:
 				region.navigation_mesh = baked)
+
+
+## A bounding-box test alone isn't enough: the Hall of Fame's navmesh is a ring around the
+## gallery, so its bounds cover the whole gallery floor. Only rebake a region whose walkable
+## floor is actually under (or right next to) the carver: its centre, a corner or an edge midpoint.
+static func _stands_on_region(region: NavigationRegion3D, corners: PackedVector3Array) -> bool:
+	var samples := PackedVector3Array()
+	var center := Vector3.ZERO
+	for i in corners.size():
+		var c := corners[i]
+		center += c
+		samples.append(c)
+		samples.append((c + corners[(i + 1) % corners.size()]) / 2.0)
+	samples.append(center / corners.size())
+	for s in samples:
+		var closest := NavigationServer3D.region_get_closest_point(region.get_rid(), s)
+		if Vector2(closest.x - s.x, closest.z - s.z).length() <= 0.75:
+			return true
+	return false
 
 
 static func _mesh_bounds(mesh: NavigationMesh) -> AABB:

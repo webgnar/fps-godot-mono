@@ -16,14 +16,22 @@ enum State { IDLE, CHOOSING, WALKING, VIEWING, DANCING }
 @export var think_interval_min: float = 2.0
 @export var think_interval_max: float = 5.0
 @export var gallery_floor_y: float = -5.0  ## gallery_attraction nodes above this Y are skipped (studio level)
+## Once the Hall of Fame door is open, the chance that each new pick is a Hall of Fame
+## painting instead of something in the gallery.
+@export_range(0.0, 1.0) var hall_of_fame_visit_chance: float = 0.5
 @export var new_room_min_z: float = 33.2  ## world Z past the FAR face of the "wall south" doorway — anything past this is the expanded room. The wall centres on 32.66 and is 0.98 thick, so it spans 32.17..33.15; this has to sit past 33.15, not before it. At the old 30.0 ("doorway minus some margin") a 2.17m strip of ordinary gallery floor along the inside of the south wall counted as the expanded room, and any visitor standing in it routed itself to a doorway waypoint behind the still-solid wall
 
 const GRAVITY := 9.8
 
 const STUCK_CHECK_INTERVAL := 3.0  ## seconds of walking between progress checks
 const STUCK_MIN_PROGRESS := 0.5    ## metres that must be covered in that window
+const PATH_HEIGHT_OFFSET := -0.75  ## see _ready
+const MAX_WALK_SLOPE := deg_to_rad(12.0)  ## steeper floor than this = on the ramp, walk off it
 
 const DIALOGUE_COOLDOWN = 60.0
+
+const HOF_PAINTING_GROUP := "hall_of_fame_painting"  ## hall_of_fame_gallery.gd GROUP_SPAWNED
+const HOF_NAV_GROUP := "hall_of_fame_nav"  ## HallOfFameNav region in world.tscn
 
 const FALLBACK_LINES = [
 	"Just checking the place out.",
@@ -220,7 +228,13 @@ func _ready() -> void:
 		_personality = PERSONALITIES_RANDOM[seed_val % PERSONALITIES_RANDOM.size()]
 
 	_nav_agent = $NavigationAgent3D
-	_nav_agent.path_desired_distance = 2.0
+	# Small, so visitors walk each path corner instead of cutting it: cutting corners is how
+	# they clipped the ramp's foot and the open HOF door leaf and got stuck.
+	_nav_agent.path_desired_distance = 0.35
+	# The body's origin is its capsule centre, ~0.75m above the navmesh. Without this, every
+	# path point is that far away vertically, which is more than path_desired_distance, so the
+	# agent never counts a point as reached.
+	_nav_agent.path_height_offset = PATH_HEIGHT_OFFSET
 	_nav_agent.target_desired_distance = stop_distance
 	_nav_agent.navigation_finished.connect(_on_navigation_finished)
 
@@ -315,6 +329,12 @@ func _fetch_dialogue() -> void:
 
 	if has_node("/root/SteamManager"):
 		artist_name = SteamManager.persona_name
+
+	# Hall of Fame paintings carry their own title / artist / gallery id (hall_of_fame_gallery.gd).
+	if is_instance_valid(_last_attraction) and _last_attraction.is_in_group(HOF_PAINTING_GROUP):
+		painting_name = _last_attraction.get_meta("hof_title", "")
+		artist_name = _last_attraction.get_meta("hof_artist", artist_name)
+		gallery_id = _last_attraction.get_meta("hof_id", "")
 
 	if painting_name == "":
 		if is_instance_valid(_last_attraction) and _last_attraction.is_in_group("shop_prop"):
@@ -631,12 +651,19 @@ func _update_walking(delta: float) -> void:
 	if _route_queue.is_empty() and is_instance_valid(_last_attraction) and _last_attraction.is_inside_tree():
 		var flat_dist := Vector2(global_position.x, global_position.z).distance_to(
 			Vector2(_last_attraction.global_position.x, _last_attraction.global_position.z))
-		if flat_dist <= stop_distance:
+		# Same-side check: a Hall of Fame painting on the far face of the gallery's north wall
+		# can be within stop_distance of a visitor still in the gallery.
+		if flat_dist <= stop_distance and _is_in_hall_of_fame(global_position) == _is_in_hall_of_fame(_nav_agent.target_position):
 			_enter_viewing()
 			return
 
 	var next_pos: Vector3 = _nav_agent.get_next_path_position()
 	var dir: Vector3 = (next_pos - global_position)
+	# Visitors only ever walk flat floor. If one has ended up on a slope (the ramp up to the
+	# studio), its path points sit on the floor below it, so following them just pushes it
+	# into the ramp's rail forever. Walk straight downhill until it's back on flat floor.
+	if is_on_floor() and get_floor_angle() > MAX_WALK_SLOPE:
+		dir = get_floor_normal()
 	dir.y = 0.0
 	var dir_len := dir.length()
 
@@ -727,6 +754,9 @@ func _choose_next_attraction() -> void:
 	_route_queue.clear()  ## a fresh pick always starts a fresh route
 	_state = State.CHOOSING
 	var all_attractions := _get_attraction_nodes()
+	var hof_paintings := _get_hall_of_fame_paintings()
+	if not hof_paintings.is_empty() and (all_attractions.is_empty() or randf() < hall_of_fame_visit_chance):
+		all_attractions = hof_paintings
 
 	var candidates: Array[Node3D] = all_attractions.filter(
 		func(n: Node3D) -> bool: return n != _last_attraction
@@ -791,7 +821,31 @@ func _choose_next_attraction() -> void:
 
 
 func _is_new_room(pos: Vector3) -> bool:
-	return pos.z > new_room_min_z
+	# The Hall of Fame corridors wrap around the gallery, so their far ends also sit past
+	# new_room_min_z. They're reached through the HOF door, not the "wall south" doorway.
+	return pos.z > new_room_min_z and not _is_in_hall_of_fame(pos)
+
+
+## True if the nearest walkable spot to pos is on the Hall of Fame's navmesh
+## (HallOfFameNav in world.tscn) rather than the gallery's.
+func _is_in_hall_of_fame(pos: Vector3) -> bool:
+	var region := get_tree().get_first_node_in_group(HOF_NAV_GROUP) as NavigationRegion3D
+	if region == null:
+		return false
+	var map := _nav_agent.get_navigation_map()
+	return NavigationServer3D.map_get_closest_point_owner(map, pos) == region.get_rid()
+
+
+## Hall of Fame paintings visitors may go and look at: none until the HOF door is open.
+func _get_hall_of_fame_paintings() -> Array[Node3D]:
+	var result: Array[Node3D] = []
+	var door := get_tree().get_first_node_in_group(HOFDoor.GROUP) as HOFDoor
+	if door == null or not door.is_open():
+		return result
+	for node in get_tree().get_nodes_in_group(HOF_PAINTING_GROUP):
+		if node is Node3D and node.is_visible_in_tree():
+			result.append(node)
+	return result
 
 
 ## Returns the doorway waypoint landing in whichever room want_new_room points to
