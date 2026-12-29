@@ -33,14 +33,14 @@ const STEP_FONT_SIZE: int = 40
 const STEP_OFFSET: float = 130.0          ## Step line sits this far below the screen's center
 ## What the player reads under LOADING... for each step of the load
 const STEP_TEXT := {
-	"load": "Unpacking the studio",
-	"instantiate": "Building the studio",
-	"enter tree": "Opening the doors",
-	"save restore": "Hanging your paintings",
-	"material warm-up": "Mixing the paints",
-	"shader sweep": "Checking the light",
-	"settle": "Sweeping the floor",
-	"flush": "Here we go",
+	"load": "gathering ones and zero's",
+	"instantiate": "putting stuff in place",
+	"enter tree": "powering up the game",
+	"save restore": "everything in its right place...",
+	"material warm-up": "flirting with the graphics card",
+	"shader sweep": "making sure the shaders worked",
+	"settle": "normalizing heartbeat",
+	"flush": "get ready",
 }
 const FLUSH_TIMEOUT: float = 0.3      ## Leftover stickers are cosmetic: never hold the reveal long for them
 const STATS_PATH = "user://loading_screen.cfg"
