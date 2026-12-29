@@ -149,6 +149,7 @@ func _fetch_reply(message: String) -> void:
 		"totalMissions": MissionManager.available_missions.size() if has_node("/root/MissionManager") else 0,
 		"paintingsShipped": _count_paintings_shipped(),
 		"galleryVisitorCount": WorldStateManager.get_gallery_visitor_count() if has_node("/root/WorldStateManager") else 0,
+		"painting": _painting_facts(),
 	})
 	var headers := ["Content-Type: application/json", "x-api-key: " + ApiKey.get_key()]
 	var error := _http_request.request(ASSISTANT_CHAT_URL, headers, HTTPClient.METHOD_POST, body)
@@ -163,6 +164,27 @@ func _fetch_reply(message: String) -> void:
 		return
 	_remember_turns(message, reply)
 	_show_reply(reply)
+
+## How he's painting right now, so he can explain his own mechanics
+## (gallery server lib/assistant-painting.ts turns this into what he knows).
+func _painting_facts() -> Dictionary:
+	var facts := {"canChangePace": true}
+	if has_node("/root/AutomationManager"):
+		facts["style"] = AutomationManager.assistant_style
+		facts["paceSteps"] = AutomationManager.get_assistant_pace_steps()
+		facts["paceSecondsLeft"] = roundi(AutomationManager.get_assistant_pace_seconds_left())
+		facts["paceMaxSteps"] = AutomationManager.PACE_MAX_STEPS
+		facts["paceStep"] = AutomationManager.PACE_STEP
+		facts["paceMinutes"] = AutomationManager.PACE_SECONDS / 60.0
+	var walls := get_tree().get_nodes_in_group("sticker_wall_managers")
+	if not walls.is_empty():
+		var status: Dictionary = walls[0].get_painting_status()
+		facts["secondsPerSticker"] = snappedf(status.seconds_per_sticker, 0.01)
+		facts["visitorSecondsPerSticker"] = snappedf(status.visitor_seconds_per_sticker, 0.01)
+		facts["baseSecondsPerSticker"] = status.base_seconds_per_sticker
+		facts["fastestSecondsPerSticker"] = status.fastest_seconds_per_sticker
+		facts["stickersOnWall"] = status.stickers_on_wall
+	return facts
 
 func _remember_turns(message: String, reply: String) -> void:
 	_chat_history.append({"role": "player", "text": message})
@@ -199,6 +221,11 @@ func _parse_reply(result: Array) -> String:
 	var data = json.data
 	if typeof(data) != TYPE_DICTIONARY:
 		return ""
+	# The server asks for a pace change only when the player asked him for one
+	# (and only because this build sends canChangePace).
+	var pace = data.get("pace", null)
+	if typeof(pace) == TYPE_STRING and has_node("/root/AutomationManager") and AutomationManager.is_assistant_active():
+		AutomationManager.change_assistant_pace(pace)
 	return str(data.get("reply", "")).strip_edges()
 
 func _show_reply(reply: String) -> void:

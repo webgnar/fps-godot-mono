@@ -62,6 +62,8 @@ func _ready():
 	wall_plane.set_surface_override_material(0, mat)
 
 	add_to_group("sticker_wall_managers")
+	if has_node("/root/AutomationManager"):
+		AutomationManager.assistant_pace_changed.connect(_on_pace_changed)
 
 	# The Psy Wheel next to the wall switches the painting style
 	var wheel := get_node_or_null("../Psywheel")
@@ -96,11 +98,36 @@ func _on_assistant_purchased() -> void:
 
 
 func _current_interval() -> float:
-	"""Seconds between stickers: faster the more gallery visitors there are."""
+	"""Seconds between stickers: faster the more gallery visitors there are,
+	and faster or slower for a while if the player asked him in chat."""
 	var visitors := 0
 	if has_node("/root/WorldStateManager"):
 		visitors = WorldStateManager.get_gallery_visitor_count()
-	return maxf(sticker_interval / (1.0 + visitors * visitor_speedup), fastest_interval)
+	var pace := 1.0
+	if has_node("/root/AutomationManager"):
+		pace = AutomationManager.get_assistant_pace_factor()
+	return maxf(sticker_interval / (1.0 + visitors * visitor_speedup) * pace, fastest_interval)
+
+
+## What the assistant knows about his own painting, for his chat.
+func get_painting_status() -> Dictionary:
+	var visitors := 0
+	if has_node("/root/WorldStateManager"):
+		visitors = WorldStateManager.get_gallery_visitor_count()
+	var visitor_pace := maxf(sticker_interval / (1.0 + visitors * visitor_speedup), fastest_interval)
+	return {
+		"seconds_per_sticker": _current_interval(),
+		"visitor_seconds_per_sticker": visitor_pace,
+		"base_seconds_per_sticker": sticker_interval,
+		"fastest_seconds_per_sticker": fastest_interval,
+		"stickers_on_wall": _placements.size(),
+	}
+
+
+func _on_pace_changed() -> void:
+	"""A chat pace request takes effect from the next sticker, not after the current wait."""
+	if _timer and not _timer.is_stopped():
+		_timer.start(_current_interval())
 
 
 func _on_timer_timeout() -> void:

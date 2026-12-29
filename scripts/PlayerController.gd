@@ -124,6 +124,13 @@ var _skate_board_collision: CollisionShape3D = null
 # Idle autoplay: AutoplayManager steers the player through these while it's active
 var autoplay_move: Vector2 = Vector2.ZERO  ## Same space as the move_* input vector (x = right, y = back)
 
+# Run input: keyboard Shift is hold-to-run, controller L3 toggles run on/off.
+const SPRINT_TOGGLE_STOP_DEADZONE := 0.2  ## Stick below this = stopped, ends controller run
+var _kb_sprint_held: bool = false
+var _pad_sprint_toggled: bool = false
+var _pad_sprint_click_pending: bool = false
+var _pad_sprint_steam_frame: int = -1
+
 var current_speed: float:
 	get:
 		if _is_crouching:
@@ -310,6 +317,7 @@ func _physics_process(delta: float) -> void:
 	# --- SPEED STATE (single source of truth) ---
 	# Compute sprint and move speed once per frame so both floor and air
 	# movement use the same value — no state conflict mid-jump.
+	_update_sprint_toggle(SteamInput.get_vector("move_left", "move_right", "move_forward", "move_back"))
 	var sprinting := _is_sprinting()
 	var move_speed := sprint_speed if sprinting else walk_speed
 	if _is_crouching:
@@ -748,9 +756,36 @@ func _compute_skate_time_to_land() -> float:
 	return (-fall_speed + sqrt(discriminant)) / fall_gravity
 
 func _is_sprinting() -> bool:
-	"""Check if player is sprinting. Routes through SteamInput which handles both
-	keyboard fallback (Input.is_action_pressed) and Steam controller input."""
-	return SteamInput.is_action_pressed("sprint")
+	"""Keyboard run is hold-to-run (Shift). Controller run is a toggle (L3):
+	click once to run, click again or stop moving to walk."""
+	return _kb_sprint_held or _pad_sprint_toggled
+
+func _input(event: InputEvent) -> void:
+	# Track run input from raw events so keyboard (hold) and controller (toggle)
+	# can behave differently even though they share the "sprint" action.
+	# Uses _input (not _unhandled_input) so a key release is never missed.
+	if event.is_echo() or not event.is_action("sprint"):
+		return
+	if event is InputEventKey:
+		_kb_sprint_held = event.is_pressed()
+	elif event is InputEventJoypadButton and event.is_pressed() and not SteamInput._is_steam_input_active():
+		# With Steam Input active the controller is read in _update_sprint_toggle instead.
+		_pad_sprint_click_pending = true
+
+func _update_sprint_toggle(move_input: Vector2) -> void:
+	"""Flip controller run on each L3 click; drop it once the player stops moving."""
+	var clicked := _pad_sprint_click_pending
+	_pad_sprint_click_pending = false
+	# Steam edge state updates once per rendered frame, so only count it once
+	# even when several physics ticks run in that frame.
+	if SteamInput._is_steam_input_active() and SteamInput.is_action_just_pressed("sprint") \
+			and Engine.get_process_frames() != _pad_sprint_steam_frame:
+		_pad_sprint_steam_frame = Engine.get_process_frames()
+		clicked = true
+	if clicked:
+		_pad_sprint_toggled = not _pad_sprint_toggled
+	if move_input.length() < SPRINT_TOGGLE_STOP_DEADZONE:
+		_pad_sprint_toggled = false
 
 func _check_mirror_facing() -> bool:
 	var zones := get_tree().get_nodes_in_group("mirror_dance_zone")
