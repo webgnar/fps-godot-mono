@@ -239,7 +239,7 @@ func _update_selection() -> void:
 	var path := PREVIEW_IMAGE_DIR % item["id"]
 	item_image.texture = load(path) if ResourceLoader.exists(path) else PREVIEW_PLACEHOLDER
 
-	item_price_label.text = "$%d" % item["price"]
+	item_price_label.text = "$%d" % ShopManager.get_price(item)
 	var purchased := ShopManager.is_purchased(item["id"])
 	var locked := ShopManager.is_locked(item["id"])
 	if purchased:
@@ -255,7 +255,7 @@ func _update_selection() -> void:
 		buy_button.release_focus()
 		status_label.visible = false
 	else:
-		var can_afford := EconomyManager.can_afford(item["price"])
+		var can_afford := EconomyManager.can_afford(ShopManager.get_price(item))
 		if can_afford:
 			buy_button.visible = true
 			buy_button.disabled = false

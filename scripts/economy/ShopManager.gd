@@ -52,34 +52,51 @@ var _spawned_visitor_count: int = 0
 const PENCIL_ENABLED := false
 
 # Paint plotter (scripts/plotter/PlotterParts.gd, preloaded so the shop never
-# depends on the editor's class cache). Its 13 parts only show in the shop
-# once the blueprints are bought. PLOTTER_TEST_KIT adds a one-click
-# "Paint Plotter" item that buys every part at once, for testing.
+# depends on the editor's class cache). Sold as one whole machine
+# (PlotterParts.WHOLE) that installs its 13 parts at once. The blueprints and
+# separate parts are no longer sold; saves that bought some get them credited
+# off the machine's price (get_price).
 const _PLOTTER_PARTS = preload("res://scripts/plotter/PlotterParts.gd")
-const PLOTTER_TEST_KIT := true
-# Master switch for the whole paint plotter (blueprints, parts, test kit and
-# the machine on the studio wall). Off until its shop art is drawn (zack,
-# 2026-12-18): keep it false in any build pushed to Steam. Like the pencil,
-# ownership stays in the save, so turning it back on restores what was bought.
+# Master switch for the whole paint plotter (shop item and the machine on the
+# studio wall). Like the pencil, ownership stays in the save, so turning it
+# back on restores what was bought.
 const PLOTTER_ENABLED := _PLOTTER_PARTS.ENABLED
 
 
 func is_disabled(item_id: String) -> bool:
 	"""True if this item is switched off for now (hidden in the shop and the world)."""
-	if item_id.begins_with("plotter_") and not PLOTTER_ENABLED:
+	if _PLOTTER_PARTS.is_plotter_item(item_id) and not PLOTTER_ENABLED:
 		return true
 	match item_id:
 		"pencil":
 			return not PENCIL_ENABLED
-		"plotter_kit":
-			return not PLOTTER_TEST_KIT
 	return false
 
 
 func is_hidden_in_shop(item: Dictionary) -> bool:
-	"""Items that need another purchase first (e.g. plotter parts need the blueprints)."""
+	"""Items in the catalog that the shop never lists (e.g. the plotter's parts,
+	which come with the whole machine), or that need another purchase first."""
+	if item.get("shop_hidden", false):
+		return true
 	var needs: String = item.get("requires", "")
 	return needs != "" and not is_purchased(needs)
+
+
+func get_price(item: Dictionary) -> int:
+	"""What the item costs this player now. The whole paint plotter is cheaper
+	by what this save already paid for its blueprints and parts back when they
+	were sold separately."""
+	var price: int = item["price"]
+	if item["id"] == _PLOTTER_PARTS.WHOLE.id:
+		var owned: Array = WorldStateManager.get_purchased_items()
+		var paid := 0
+		if owned.has(_PLOTTER_PARTS.BLUEPRINTS.id):
+			paid += _PLOTTER_PARTS.BLUEPRINTS.price
+		for part in _PLOTTER_PARTS.PARTS:
+			if owned.has(part.id):
+				paid += part.price
+		price = maxi(price - paid, 0)
+	return price
 
 
 func _ready() -> void:
@@ -102,6 +119,9 @@ func get_purchaseable_catalog() -> Array:
 
 func is_purchased(item_id: String) -> bool:
 	"""Check if an item has been purchased this session."""
+	if item_id == _PLOTTER_PARTS.WHOLE.id:
+		# A save that bought all 13 parts separately already owns the machine
+		return WorldStateManager.get_purchased_items().has(item_id) or _PLOTTER_PARTS.missing().is_empty()
 	return WorldStateManager.get_purchased_items().has(item_id)
 
 
@@ -141,7 +161,8 @@ func purchase(item_id: String) -> bool:
 	if is_hidden_in_shop(item):
 		return false
 
-	if not EconomyManager.can_afford(item["price"]):
+	var price := get_price(item)
+	if not EconomyManager.can_afford(price):
 		return false
 
 	# Only check for player blocking on one-time prop items
@@ -149,7 +170,7 @@ func purchase(item_id: String) -> bool:
 		return false
 
 	# Deduct money
-	EconomyManager.spend_money(item["price"], "shop: " + item["display_name"])
+	EconomyManager.spend_money(price, "shop: " + item["display_name"])
 
 	if is_repeatable:
 		_handle_repeatable_purchase(item_id)
@@ -161,10 +182,10 @@ func purchase(item_id: String) -> bool:
 			_reveal_item_props(item_id)
 
 	item_purchased.emit(item_id)
-	print("ShopManager: Purchased '%s' for $%d" % [item["display_name"], item["price"]])
+	print("ShopManager: Purchased '%s' for $%d" % [item["display_name"], price])
 
-	# Test kit: the whole paint plotter at once
-	if item_id == "plotter_kit":
+	# The paint plotter: the whole machine installs every part at once
+	if item_id == _PLOTTER_PARTS.WHOLE.id:
 		for part_id in _PLOTTER_PARTS.ids():
 			if not is_purchased(part_id):
 				WorldStateManager.add_purchased_item(part_id)
@@ -631,13 +652,13 @@ func _build_catalog() -> void:
 			"price": 2500,
 		},
 	]
-	# The paint plotter: blueprints first, then its parts one by one (see PlotterParts)
-	_catalog.append(_PLOTTER_PARTS.BLUEPRINTS.duplicate())
+	# The paint plotter: sold whole. Its parts stay in the catalog, unlisted,
+	# because each one is its own prop on the wall (see PlotterParts)
+	_catalog.append(_PLOTTER_PARTS.WHOLE.duplicate())
 	for part in _PLOTTER_PARTS.PARTS:
 		var entry: Dictionary = part.duplicate()
-		entry["requires"] = _PLOTTER_PARTS.BLUEPRINTS.id
+		entry["shop_hidden"] = true
 		_catalog.append(entry)
-	_catalog.append(_PLOTTER_PARTS.TEST_KIT.duplicate())
 	_apply_desc_keys()
 
 

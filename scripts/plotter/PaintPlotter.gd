@@ -358,9 +358,9 @@ func text_for(kind: String) -> String:
 	if not _complete:
 		var missing := PlotterParts.missing()
 		var have := PlotterParts.PARTS.size() - missing.size()
-		var names: Array = missing.slice(0, 2).map(func(id): return PlotterParts.display_name(id))
-		var more := "" if missing.size() <= 2 else " +%d more" % (missing.size() - 2)
-		return "Paint plotter: %d of %d parts. Needs %s%s" % [have, PlotterParts.PARTS.size(), ", ".join(names), more]
+		# Only a save from when parts were sold one by one gets here: the
+		# shop's Paint Plotter (cheaper by what was paid) finishes it
+		return "Paint plotter: %d of %d parts in. Buy the Paint Plotter in the shop to finish it" % [have, PlotterParts.PARTS.size()]
 	match kind:
 		"mode":
 			return "Mode: %s (turn)" % MODE_NAMES[mode]

@@ -109,20 +109,23 @@ canvas; paint goes down stroke by stroke in machine time.
 
 ## In the game: the buildable paint plotter
 
-**Switched off for now** (2026-12-18, until zack draws its shop art):
-`PlotterParts.ENABLED = false` takes the whole plotter out of the game, so
-no plotter items show in the shop, none can be bought, and no machine is on the
-wall. Ownership stays in saves. Set it to `true` to bring it back; keep it
-`false` in any build pushed to Steam until then.
+The shop sells the machine whole (`paint_plotter`, "Paint Plotter",
+$3,700; zack, 2026-12-29). Buying it installs all 13 real parts below at
+once, and the machine starts painting. The parts are no longer sold one by
+one: they stay in the catalog unlisted (`shop_hidden`) because each is its
+own prop on the wall. A save that bought the blueprints or some parts back
+when they were sold separately keeps them, and the Paint Plotter costs that
+much less (`ShopManager.get_price`); a save with all 13 already owns it.
+`PlotterParts.ENABLED` is the master switch (false = no shop item, no
+machine). Shop drawing: `sprites/shop_previews/paint_plotter.png` (the
+placeholder shows until it exists).
 
 The machine hangs on the art studio's south end wall
 (`scenes/plotter/PaintPlotter.tscn`, instanced in `scenes/world.tscn` as
-`PaintPlotter`). The player buys the blueprints (`plotter_blueprints`, $250)
-first, which puts its 13 parts in the shop; each part shows up on the wall
-when bought, and it only paints once all 13 are in. For testing,
-`ShopManager.PLOTTER_TEST_KIT` adds a one-click "Paint Plotter" item
-(`plotter_kit`, $100) that buys every part at once; set it to false to
-take it out of the shop.
+`PaintPlotter`).
+
+The parts it's built from (prices are what they were sold for, now the
+credit an old save gets for each):
 
 | Shop id | Part | Price |
 |---|---|---|
@@ -140,9 +143,8 @@ take it out of the shop.
 | plotter_sd | microSD card | 100 |
 | plotter_markers | 2 mm paint marker set | 400 |
 
-- `PlotterParts`: the part list (ShopManager appends it to its catalog).
-  Shop preview drawings go in `sprites/shop_previews/<id>.png` like every
-  other item (none drawn yet, so the placeholder shows).
+- `PlotterParts`: the whole-machine shop item and the part list
+  (ShopManager appends both to its catalog).
 - `PaintPlotterModel`: every part built from primitives at real size, one
   Node3D per part (group `shop_prop`, meta `shop_item_id`). Machine space:
   origin on the wall face at floor level, +x right as you face the wall, +z
