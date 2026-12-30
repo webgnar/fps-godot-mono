@@ -137,10 +137,10 @@ The parts it's built from (prices are rough, they aren't sold on their own):
 | plotter_servo | MG90S pen-lift servo | 100 |
 | plotter_controller | ESP32 controller running FluidNC (wall-plotter kinematics, runs from SD) | 500 |
 | plotter_drivers | 2× TMC2209 stepper drivers (1/16 microstepping) | 250 |
-| plotter_psu | 12 V 5 A power supply (plugs into the wall outlet under the canvas) | 300 |
+| plotter_psu | 12 V power supply on the floor under the canvas, plugged into the wall outlet; its 12 V cord runs round the right side of the canvas to a terminal box by the controller | 300 |
 | plotter_wiring | 2× 3 m stepper cables, servo extension, power lead | 150 |
 | plotter_sd | microSD card | 100 |
-| plotter_markers | 2 mm paint marker set | 400 |
+| plotter_markers | 2 mm paint marker in the gondola (no spares in the room for now) | 400 |
 
 - `PlotterParts`: the whole-machine shop item and the part list
   (ShopManager appends both to its catalog).
@@ -163,7 +163,7 @@ The parts it's built from (prices are rough, they aren't sold on their own):
   follow it, and the marker in the gondola takes the colour being painted.
   A colour change parks the machine for 60 s. Every layer is painted, even
   ones later stickers bury.
-- Control box (comes with the controller, left of the canvas at hand
+- Control box (comes with the controller, left of the canvas at eye
   height): a little retro green-on-black screen and two dials.
   - Mode dial: Live, Studio, Hall of Fame, Aerial Map.
     - Live: the canvas is a sticker canvas (the game's own
@@ -179,9 +179,8 @@ The parts it's built from (prices are rough, they aren't sold on their own):
       the new style starts at once, counting the half sticker as painted.
       The player's own stamped stickers are always finished.
     - The player can stamp in any mode: their stickers always go next.
-  - Speed dial: paused, real time, 10×, 100×, 1000×, 10000×. It switches
-    itself on at 100× (in Live) the first time it's finished. At 10000×
-    planning (about 4 stickers a second) is what limits it.
+  - Speed dial: paused, real time, 10×, 100× (the fastest). When it's
+    bought it starts in Live at real time.
 - Saved to `user://canvas_wip/paint_plotter.json` (mode, speed, every
   sticker painted, stamped stickers still waiting) and
   `paint_plotter_canvas.png` (New Game wipes the folder). A sticker half

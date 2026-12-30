@@ -15,14 +15,14 @@ extends Node3D
 ##   (the player's stickers included). Turning the dial mid-round drops the
 ##   stickers planned but not started and plans afresh in the new style.
 ## The player can stamp in any mode; their stickers always go next.
-## The speed dial steps the time-lapse: paused, real time, 10× ... 10000×.
+## The speed dial steps the time-lapse: paused, real time, 10×, 100×.
 ## Progress is saved in user://canvas_wip/, so New Game wipes it.
 ##
 ## Machine space: see PaintPlotterModel. Place this node on a wall face at
 ## floor level, +z pointing into the room.
 
-const SPEEDS := [0.0, 1.0, 10.0, 100.0, 1000.0, 10000.0]
-const DEFAULT_SPEED_INDEX := 3            ## 100× when first switched on
+const SPEEDS := [0.0, 1.0, 10.0, 100.0]   ## 100× is the fastest (zack, 2026-12-29)
+const DEFAULT_SPEED_INDEX := 1            ## real time when first bought (zack, 2026-12-29)
 const MODES := ["live", "studio", "hall_of_fame", "aerial_map"]
 const MODE_NAMES := {"live": "Live", "studio": "Studio", "hall_of_fame": "Hall of Fame", "aerial_map": "Aerial Map"}
 const DEFAULT_MODE := "live"
@@ -115,6 +115,8 @@ func _ready() -> void:
 	_belt_slack = maxf(far.x, far.y) * 0.001 * PaintPlotterModel.GAME_SCALE + 0.12
 	renderer.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	visibility_changed.connect(_on_shown)
+	if has_node("/root/ShopManager"):
+		ShopManager.item_purchased.connect(_on_item_purchased)
 	_update_rig()
 
 
@@ -294,6 +296,17 @@ func _on_shown() -> void:
 	_update_rig()
 
 
+## Freshly bought: always starts in Live at real time, even if a painting left
+## over from before was saved in another mode.
+func _on_item_purchased(item_id: String) -> void:
+	if item_id != PlotterParts.WHOLE.id:
+		return
+	set_mode(DEFAULT_MODE)
+	speed_index = DEFAULT_SPEED_INDEX
+	_dirty = true
+	_update_texts()
+
+
 func is_complete() -> bool:
 	return _complete
 
@@ -364,7 +377,7 @@ func _update_texts() -> void:
 		_panel_label.text = "%s\n%s" % [MODE_NAMES[mode].to_upper(), _speed_name().to_upper().replace("×", "X")]   # no × in the pixel font
 	if _rig.has("mode_knob"):
 		_rig.mode_knob.rotation.z = -deg_to_rad(-60.0 + 40.0 * MODES.find(mode))
-		_rig.speed_knob.rotation.z = -deg_to_rad(-100.0 + 40.0 * speed_index)
+		_rig.speed_knob.rotation.z = -deg_to_rad(-100.0 + 200.0 * speed_index / (SPEEDS.size() - 1))
 
 
 static func _duration(s: float) -> String:
