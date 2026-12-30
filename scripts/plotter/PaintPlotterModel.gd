@@ -61,6 +61,10 @@ static func mat(key: String) -> StandardMaterial3D:
 			m.albedo_color = Color(0.08, 0.16, 0.42); m.roughness = 0.55
 		"pcb_driver":
 			m.albedo_color = Color(0.45, 0.07, 0.45); m.roughness = 0.55
+		"screen":
+			# Unlit, so no light in the room greys it out
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = Color(0.0, 0.02, 0.005)
 		"chip":
 			m.albedo_color = Color(0.03, 0.03, 0.03); m.roughness = 0.4
 		"servo":
@@ -449,14 +453,15 @@ static func build_control_box(root: Node3D) -> void:
 	# 100 x 160 x 45 mm enclosure
 	box(b, Vector3(0.10, 0.16, 0.045), Vector3(0, 0, 0.0225), "psu_dark")
 	box(b, Vector3(0.09, 0.15, 0.002), Vector3(0, 0, 0.0455), "motor_black")
-	# OLED
-	box(b, Vector3(0.07, 0.035, 0.002), Vector3(0, 0.05, 0.0465), "chip")
+	# Screen: retro green on black (zack, 2026-12-29)
+	box(b, Vector3(0.07, 0.035, 0.002), Vector3(0, 0.05, 0.0465), "screen")
 	var oled := Label3D.new()
 	oled.name = "Display"
 	oled.text = ""
+	oled.font = load("res://fonts/studio-sim.ttf")   # the game's pixel font
 	oled.font_size = 64
 	oled.pixel_size = 0.00018
-	oled.modulate = Color(0.55, 0.85, 1.0)
+	oled.modulate = Color(0.25, 1.0, 0.35)
 	oled.outline_size = 0
 	oled.position = Vector3(0, 0.05, 0.048)
 	oled.shaded = false

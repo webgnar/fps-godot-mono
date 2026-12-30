@@ -117,8 +117,7 @@ own prop on the wall. A save that bought the blueprints or some parts back
 when they were sold separately keeps them, and the Paint Plotter costs that
 much less (`ShopManager.get_price`); a save with all 13 already owns it.
 `PlotterParts.ENABLED` is the master switch (false = no shop item, no
-machine). Shop drawing: `sprites/shop_previews/paint_plotter.png` (the
-placeholder shows until it exists).
+machine). Shop drawing (zack's): `sprites/shop_previews/paint_plotter.png`.
 
 The machine hangs on the art studio's south end wall
 (`scenes/plotter/PaintPlotter.tscn`, instanced in `scenes/world.tscn` as
@@ -167,7 +166,7 @@ credit an old save gets for each):
 - Interact on the canvas while parts are missing: how many are in and
   what's still needed.
 - Control box (comes with the controller, left of the canvas at hand
-  height): a little OLED and two dials.
+  height): a little retro green-on-black screen and two dials.
   - Mode dial: Live, Studio, Hall of Fame, Aerial Map.
     - Live: the canvas is a sticker canvas (the game's own
       PaintingSystem2D, a see-through sheet over the board). Stickers the

@@ -16,15 +16,15 @@ const ENABLED := true
 
 ## What the shop sells: the whole machine in one purchase (zack, 2026-12-29:
 ## "sell it as a whole apparatus in the shop instead of individual parts").
-## Buying it installs every part in PARTS at once. Shop drawing goes in
-## sprites/shop_previews/paint_plotter.png (until then the placeholder shows).
+## Buying it installs every part in PARTS at once. Shop drawing (zack's):
+## sprites/shop_previews/paint_plotter.png. Description in zack's words.
 ## Its price is lowered by what a save already paid for the blueprints and
 ## parts sold before, see ShopManager.get_price.
 const WHOLE := {
 	"id": "paint_plotter",
 	"display_name": "Paint Plotter",
 	"title": "Paint Plotter",
-	"description": "A hanging two-belt drawing machine (a polargraph) for the studio's south wall. Two stepper motors wind timing belts to steer a pen gondola across a 12 x 8 ft canvas, painting with paint markers one stroke at a time. Stamp stickers on it and it draws them for you, or let it paint on its own in the studio's styles. Dials on its control box set the style and the speed.",
+	"description": "A drawing machine automaton. With the sticker array converted into vector- this machine can actually chip away at work in the studio... for the rest of eternity... how it switches colors by itself is beyond human knowledge.",
 	"price": 3700,
 	"no_prop": true,
 }

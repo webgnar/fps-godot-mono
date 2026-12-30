@@ -385,7 +385,7 @@ func _update_texts() -> void:
 	if _speed_switch:
 		_speed_switch.interaction_text = text_for("speed")
 	if _panel_label:
-		_panel_label.text = "%s\n%s" % [MODE_NAMES[mode].to_upper(), _speed_name().to_upper()]
+		_panel_label.text = "%s\n%s" % [MODE_NAMES[mode].to_upper(), _speed_name().to_upper().replace("×", "X")]   # no × in the pixel font
 	if _rig.has("mode_knob"):
 		_rig.mode_knob.rotation.z = -deg_to_rad(-60.0 + 40.0 * MODES.find(mode))
 		_rig.speed_knob.rotation.z = -deg_to_rad(-100.0 + 40.0 * speed_index)
