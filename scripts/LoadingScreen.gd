@@ -106,7 +106,6 @@ var _last_frame_us: int = 0
 var _3d_was_disabled: bool = false
 var _3d_held_off: bool = false
 var _paused_views: Dictionary = {}  ## The scene's own 3D views (mirrors...) -> their update mode
-var _held_probes: Dictionary = {}  ## The scene's reflection probes -> [cull_mask, update_mode] they came with
 var _side_task: int = -1        ## Workers reading files the scene loads by path in _ready
 var _side_loaded: Array = []    ## What it read, kept in the cache until the reveal
 
@@ -236,7 +235,6 @@ func load_scene(scene_path: String) -> void:
 	# everything the player can see at once, and the stickers stop dead.
 	_hold_3d_off()
 	_pause_scene_views(instance)
-	_hold_probes(instance)
 	var restore_done := [false]
 	if WorldStateManager:
 		WorldStateManager.restore_finished.connect(func(): restore_done[0] = true, CONNECT_ONE_SHOT)
@@ -266,7 +264,6 @@ func load_scene(scene_path: String) -> void:
 	phase_at = _log_phase(timings, "material warm-up (%d)" % warmed, phase_at)
 	_release_3d()  # In case there was nothing to warm up
 	_resume_scene_views()
-	_release_probes()
 
 	# Then look all the way around the player for anything still uncompiled
 	_set_phase("shader sweep")
@@ -379,7 +376,6 @@ func _finish(input_was_enabled: bool) -> void:
 	AudioServer.set_bus_mute(0, _was_muted)
 	_release_3d()
 	_resume_scene_views()
-	_release_probes()
 	_phase = ""
 	CameraManager.set_player_input(input_was_enabled)
 	SceneTransition.is_transitioning = false
@@ -467,26 +463,6 @@ func _resume_scene_views() -> void:
 			view.render_target_update_mode = _paused_views[view]
 	_paused_views.clear()
 
-func _hold_probes(scene: Node) -> void:
-	"""A reflection probe draws the whole room into itself (six views) as soon as it is
-	in the world, even with 3D drawing off, and again once the warm-up hands it back.
-	Until then it sees only the warm-up's borrowed layer, so it draws the room once, at
-	the end, with every material already compiled."""
-	_held_probes.clear()
-	var bit = 1 << (WARM_LAYER - 1)
-	for node in scene.find_children("*", "ReflectionProbe", true, false):
-		var probe := node as ReflectionProbe
-		_held_probes[probe] = [probe.cull_mask, probe.update_mode]
-		probe.cull_mask = bit
-
-func _release_probes() -> void:
-	"""Give back any probe the warm-up didn't (hidden ones, or no warm-up at all)"""
-	for probe in _held_probes:
-		if is_instance_valid(probe):
-			probe.cull_mask = _held_probes[probe][0]
-			probe.update_mode = _held_probes[probe][1]
-	_held_probes.clear()
-
 func _warm_up_materials() -> int:
 	"""Show the camera one object for each distinct look in the world
 	(material, mesh format, lightmapped or not...), with everything else hidden
@@ -515,9 +491,7 @@ func _warm_up_materials() -> int:
 	var probes := {}
 	for node in lit:
 		if node is ReflectionProbe:
-			# Held since before the scene went in (see _hold_probes): keep its own settings
-			probes[node] = _held_probes.get(node, [node.cull_mask, node.update_mode])
-			_held_probes.erase(node)
+			probes[node] = [node.cull_mask, node.update_mode]
 			node.cull_mask = bit
 			node.update_mode = ReflectionProbe.UPDATE_ALWAYS
 
