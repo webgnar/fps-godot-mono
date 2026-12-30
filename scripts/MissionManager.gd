@@ -177,6 +177,48 @@ func refresh_hall_of_fame_slots():
 	available_missions = _core_missions.duplicate()
 	available_missions.append_array(slots)
 
+func reshuffle_open_hall_of_fame_slots() -> bool:
+	"""The Commissions screen's refresh button: swap every open slot for another random hall of
+	fame painting. Completed commissions and the one being painted stay where they are. New
+	picks avoid the paintings that were just showing, unless the pool is too small for that.
+	Returns false if there was nothing to swap."""
+	var shown := available_missions.slice(_core_missions.size())
+	var open_indices: Array[int] = []
+	for i in shown.size():
+		var m: PaintingMission = shown[i]
+		if not is_mission_completed(m.mission_id) and m != current_mission:
+			open_indices.append(i)
+	if open_indices.is_empty():
+		return false
+	# Paintings not on the list right now come first; the ones being swapped out are only
+	# reused if the pool runs short
+	var fresh: Array[PaintingMission] = []
+	var recent: Array[PaintingMission] = []
+	for i in open_indices:
+		recent.append(shown[i])
+	for m in _hall_of_fame_pool:
+		if not shown.has(m) and not is_mission_completed(m.mission_id) and m != current_mission:
+			fresh.append(m)
+	if fresh.is_empty():
+		return false
+	fresh.shuffle()
+	recent.shuffle()
+	var picks: Array[PaintingMission] = fresh
+	picks.append_array(recent)
+	for k in open_indices.size():
+		shown[open_indices[k]] = picks[k]
+	# Put the new list at the front of the pool so refresh_hall_of_fame_slots() keeps it
+	var reordered: Array[PaintingMission] = []
+	for m in shown:
+		reordered.append(m)
+	for m in _hall_of_fame_pool:
+		if not reordered.has(m):
+			reordered.append(m)
+	_hall_of_fame_pool = reordered
+	available_missions = _core_missions.duplicate()
+	available_missions.append_array(shown)
+	return true
+
 func start_mission(mission: PaintingMission):
 	"""Start a new mission"""
 	if not mission:
