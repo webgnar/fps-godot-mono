@@ -358,9 +358,9 @@ func text_for(kind: String) -> String:
 	if not _complete:
 		var missing := PlotterParts.missing()
 		var have := PlotterParts.PARTS.size() - missing.size()
-		var names: Array = missing.slice(0, 2).map(func(id): return PlotterParts.display_name(id))
-		var more := "" if missing.size() <= 2 else " +%d more" % (missing.size() - 2)
-		return "Paint plotter: %d of %d parts. Needs %s%s" % [have, PlotterParts.PARTS.size(), ", ".join(names), more]
+		# Only a save from when parts were sold one by one gets here: the
+		# shop's Paint Plotter (cheaper by what was paid) finishes it
+		return "Paint plotter: %d of %d parts in. Buy the Paint Plotter in the shop to finish it" % [have, PlotterParts.PARTS.size()]
 	match kind:
 		"mode":
 			return "Mode: %s (turn)" % MODE_NAMES[mode]
@@ -385,7 +385,7 @@ func _update_texts() -> void:
 	if _speed_switch:
 		_speed_switch.interaction_text = text_for("speed")
 	if _panel_label:
-		_panel_label.text = "%s\n%s" % [MODE_NAMES[mode].to_upper(), _speed_name().to_upper()]
+		_panel_label.text = "%s\n%s" % [MODE_NAMES[mode].to_upper(), _speed_name().to_upper().replace("×", "X")]   # no × in the pixel font
 	if _rig.has("mode_knob"):
 		_rig.mode_knob.rotation.z = -deg_to_rad(-60.0 + 40.0 * MODES.find(mode))
 		_rig.speed_knob.rotation.z = -deg_to_rad(-100.0 + 40.0 * speed_index)

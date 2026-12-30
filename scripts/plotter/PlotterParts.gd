@@ -9,31 +9,40 @@ extends RefCounted
 ## see PaintPlotterModel.GAME_SCALE). Each part shows up on the studio's
 ## south wall when it's bought; the machine paints once every part is in.
 
-## Master switch: false takes the whole plotter out of the game (shop items
-## and the machine on the wall). Off until zack's shop art is done
-## (2026-12-18); keep it false in any build pushed to Steam.
-const ENABLED := false
+## Master switch: false takes the whole plotter out of the game (the shop
+## item and the machine on the wall). Turned on for the end-of-December update
+## (zack, 2026-12-29), sold as one whole machine.
+const ENABLED := true
 
-## Bought first: the plans. The parts only show in the shop after this.
+## What the shop sells: the whole machine in one purchase (zack, 2026-12-29:
+## "sell it as a whole apparatus in the shop instead of individual parts").
+## Buying it installs every part in PARTS at once. Shop drawing (zack's):
+## sprites/shop_previews/paint_plotter.png. Description in zack's words.
+## Its price is lowered by what a save already paid for the blueprints and
+## parts sold before, see ShopManager.get_price.
+const WHOLE := {
+	"id": "paint_plotter",
+	"display_name": "Paint Plotter",
+	"title": "Paint Plotter",
+	"description": "A drawing machine automaton. With the sticker array converted into vector- this machine can actually chip away at work in the studio... for the rest of eternity... how it switches colors by itself is beyond human knowledge.",
+	"price": 3700,
+	"no_prop": true,
+}
+
+## No longer sold (2026-12-29). Kept so saves that bought them before are
+## credited for them (ShopManager.get_price), and so their ids stay known.
 const BLUEPRINTS := {
 	"id": "plotter_blueprints",
 	"display_name": "Plotter Blueprints",
 	"title": "Paint Plotter Blueprints",
-	"description": "Plans for a hanging two-belt paint plotter (a polargraph) that paints your stickers onto a 6 x 4 ft canvas with paint markers, one stroke at a time. Buying them puts the machine's 13 parts in the shop.",
+	"description": "Plans for a hanging two-belt paint plotter (a polargraph).",
 	"price": 250,
 	"no_prop": true,
 }
 
-## Testing: the whole machine in one purchase (ShopManager.PLOTTER_TEST_KIT).
-const TEST_KIT := {
-	"id": "plotter_kit",
-	"display_name": "Paint Plotter",
-	"title": "Paint Plotter (whole machine)",
-	"description": "Every part of the paint plotter at once, ready to paint. For testing.",
-	"price": 100,
-	"no_prop": true,
-}
-
+## The 13 real parts the machine is built from. Not sold one by one any more:
+## buying WHOLE installs all of them, and each one is still its own shop prop
+## on the wall (so a save that bought some of them before still shows those).
 const PARTS: Array = [
 	{
 		"id": "plotter_rail",
@@ -135,6 +144,12 @@ static func ids() -> Array:
 
 static func is_part(item_id: String) -> bool:
 	return item_id.begins_with("plotter_")
+
+
+## Any shop id that belongs to the plotter (the whole machine, its parts, the
+## old blueprints and test kit).
+static func is_plotter_item(item_id: String) -> bool:
+	return item_id == WHOLE.id or item_id.begins_with("plotter_")
 
 
 ## Parts still to buy, by id (empty once the machine is complete).
