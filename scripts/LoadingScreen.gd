@@ -69,7 +69,7 @@ const RESTORE_TIMEOUT: float = 60.0      ## Never wait longer than this for it t
 const MAX_WARM_MATERIALS: int = 1500
 const WORLD_SCENE := "res://scenes/world.tscn"
 const HALL_OF_FAME_MANIFEST := "res://hall_of_fame/manifest.json"  ## HallOfFameGallery.MANIFEST_PATH
-const SIDE_LOAD_THREADS: int = 2          ## Workers reading the hall of fame's paintings during the load
+const SIDE_LOAD_THREADS: int = 2          ## Most workers reading the hall of fame's paintings during the load
 
 # Some sticker PNGs have a faint near-transparent border that reads as a thin
 # box on black, so drop pixels under 10% alpha
@@ -248,6 +248,8 @@ func load_scene(scene_path: String) -> void:
 		return
 	await get_tree().process_frame
 	await get_tree().process_frame
+	# The hall of fame has its paintings now: let go of the ones it didn't hang
+	_side_loaded.clear()
 	# In case the new scene's setup turned input back on, keep it off until revealed
 	CameraManager.set_player_input(false)
 	phase_at = _log_phase(timings, "enter tree", phase_at)
@@ -326,8 +328,8 @@ func _save_expected_time(seconds: float) -> void:
 func _start_side_load(scene_path: String) -> void:
 	"""The hall of fame loads its paintings by path in _ready, one after another on the
 	main thread, in the same frame the world switches on (73 images: ~1.9 s frozen in the
-	cloud). Read them on two worker threads now, alongside the scene, so _ready finds them
-	in the cache. Each is a plain image with no dependencies and none is a dependency of
+	cloud). Read them on worker threads now, alongside the scene, so _ready finds them
+	in the cache (and let go of right after, see load_scene). Each is a plain image with no dependencies and none is a dependency of
 	the scene, so these never wait on (or for) the scene's own loader (see begin_preload)."""
 	if _side_task != -1 or scene_path != WORLD_SCENE:
 		return
@@ -343,7 +345,12 @@ func _start_side_load(scene_path: String) -> void:
 		if resource:
 			lock.lock()
 			loaded.append(resource)
-			lock.unlock(), paths.size(), SIDE_LOAD_THREADS, true, "LoadingScreen side load")
+			lock.unlock(), paths.size(), _side_load_threads(), true, "LoadingScreen side load")
+
+func _side_load_threads() -> int:
+	"""Two workers where there's room; one on a 2-3 thread machine, which has to keep
+	the scene's loader and the main thread going too"""
+	return clampi(OS.get_processor_count() - 2, 1, SIDE_LOAD_THREADS)
 
 func _hall_of_fame_paths() -> PackedStringArray:
 	"""The images HallOfFameGallery._ready loads, from its manifest. Read here rather than
