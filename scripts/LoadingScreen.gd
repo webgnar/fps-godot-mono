@@ -107,7 +107,7 @@ var _3d_was_disabled: bool = false
 var _3d_held_off: bool = false
 var _paused_views: Dictionary = {}  ## The scene's own 3D views (mirrors...) -> their update mode
 var _side_task: int = -1        ## Workers reading files the scene loads by path in _ready
-var _side_loaded: Array = []    ## What it read, kept in the cache until the reveal
+var _side_loaded: Array = []    ## What it read, kept in the cache until the scene is in
 
 func _ready() -> void:
 	layer = 110  # Above SceneTransition (100)
@@ -329,8 +329,9 @@ func _start_side_load(scene_path: String) -> void:
 	"""The hall of fame loads its paintings by path in _ready, one after another on the
 	main thread, in the same frame the world switches on (73 images: ~1.9 s frozen in the
 	cloud). Read them on worker threads now, alongside the scene, so _ready finds them
-	in the cache (and let go of right after, see load_scene). Each is a plain image with no dependencies and none is a dependency of
-	the scene, so these never wait on (or for) the scene's own loader (see begin_preload)."""
+	in the cache (let go of right after, see load_scene). Each is a plain image with no
+	dependencies and none is a dependency of the scene, so these never wait on (or for)
+	the scene's own loader (see begin_preload)."""
 	if _side_task != -1 or scene_path != WORLD_SCENE:
 		return
 	var paths := _hall_of_fame_paths()
