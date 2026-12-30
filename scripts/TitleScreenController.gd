@@ -22,6 +22,7 @@ var is_transitioning: bool = false
 var is_confirming: bool = false
 var options_menu: Control = null
 var input_cooldown: float = 0.0
+const CAMERA_EXIT_TURN_TIME := 0.6  # Seconds to turn toward the character on start
 var input_cooldown_time: float = 0.15  # Cooldown between navigation inputs
 const OPTIONS_MENU_SCENE = preload("res://scenes/UI/OptionsMenu.tscn")
 
@@ -425,11 +426,18 @@ func _start_camera_exit_glide() -> Tween:
 	var start_quat: Quaternion = camera.quaternion
 	var end_quat := Quaternion.from_euler(end_rot)
 
+	# Head turn: swing to face the character quickly, like a person looking over
+	var turn := create_tween()
+	turn.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	turn.tween_method(func(t: float) -> void:
+		camera.quaternion = start_quat.slerp(end_quat, t)
+	, 0.0, 1.0, minf(CAMERA_EXIT_TURN_TIME, duration))
+
+	# Pull back over the full "move in" length
 	var tween := create_tween()
 	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_method(func(t: float) -> void:
 		camera.position = start_pos.lerp(end_pos, t)
-		camera.quaternion = start_quat.slerp(end_quat, t)
 	, 0.0, 1.0, duration)
 	return tween
 
