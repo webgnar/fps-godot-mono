@@ -34,6 +34,14 @@ var replay_button: Button = null
 var replay: PaintingReplay = null
 var replay_buttons_separation := 60
 
+# Refresh icon next to the title: reshuffles the open commission slots (gamepad: interact / X)
+const REFRESH_ICON := preload("res://sprites/ui/refresh.png")
+const REFRESH_GLYPH := preload("res://sprites/ui/x.png")
+const REFRESH_ICON_SIZE := 40.0
+var refresh_button: TextureButton = null
+var refresh_glyph: TextureRect = null
+var _refresh_tween: Tween = null
+
 var selected_mission: PaintingMission = null
 var selected_index: int = 0
 var mission_cards: Array[MissionCard] = []
@@ -64,6 +72,7 @@ func _ready():
 	results_display.retry_pressed.connect(_on_results_retry)
 
 	_setup_replay()
+	_setup_refresh_button()
 
 	# Setup preview button navigation array (View Results, Watch Replay, Start)
 	preview_buttons = [view_results_button, replay_button, start_button]
@@ -138,6 +147,8 @@ func _handle_results_input(event, viewport):
 
 func _handle_mission_list_input(event, viewport):
 	"""Handle input when navigating the mission list"""
+	if _handle_refresh_input(event, viewport):
+		return
 	# Up - clamp at top; don't consume at boundary so PauseMenu returns to tab bar
 	if event.is_action_pressed("move_forward") or event.is_action_pressed("ui_up"):
 		if input_cooldown <= 0:
@@ -168,6 +179,8 @@ func _handle_mission_list_input(event, viewport):
 		return
 
 func _handle_preview_buttons_input(event, viewport):
+	if _handle_refresh_input(event, viewport):
+		return
 	"""Handle input when navigating preview buttons"""
 	# Up - exit preview mode, don't consume so PauseMenu enters tab bar
 	if event.is_action_pressed("ui_up") or event.is_action_pressed("move_forward"):
@@ -760,3 +773,93 @@ func _find_parent_pause_menu() -> Node:
 			return node
 		node = node.get_parent()
 	return null
+
+
+# --- Refresh (reshuffle open commission slots) ---
+
+func _setup_refresh_button():
+	"""Put the refresh icon at the right end of the DO A COMMISSION title."""
+	var title := $MarginContainer/HBoxContainer/LeftPanel/TitleLabel as Control
+	var half := REFRESH_ICON_SIZE / 2.0
+	refresh_button = TextureButton.new()
+	refresh_button.name = "RefreshButton"
+	refresh_button.texture_normal = REFRESH_ICON
+	refresh_button.ignore_texture_size = true
+	refresh_button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	refresh_button.focus_mode = Control.FOCUS_NONE  # gamepad uses interact (X), not focus
+	refresh_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	refresh_button.tooltip_text = tr("Shuffle open commissions")
+	refresh_button.anchor_left = 1.0
+	refresh_button.anchor_right = 1.0
+	refresh_button.anchor_top = 0.5
+	refresh_button.anchor_bottom = 0.5
+	refresh_button.offset_left = -REFRESH_ICON_SIZE - 4.0
+	refresh_button.offset_right = -4.0
+	refresh_button.offset_top = -half
+	refresh_button.offset_bottom = half
+	refresh_button.pivot_offset = Vector2(half, half)
+	refresh_button.pressed.connect(_on_refresh_pressed)
+	refresh_button.mouse_entered.connect(func(): refresh_button.self_modulate = Color(1.35, 1.35, 1.35))
+	refresh_button.mouse_exited.connect(func(): refresh_button.self_modulate = Color.WHITE)
+	title.add_child(refresh_button)
+
+	# Gamepad button hint, shown only while a controller is in use
+	refresh_glyph = TextureRect.new()
+	refresh_glyph.name = "RefreshGlyph"
+	refresh_glyph.texture = REFRESH_GLYPH
+	refresh_glyph.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	refresh_glyph.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	refresh_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	refresh_glyph.anchor_left = 1.0
+	refresh_glyph.anchor_right = 1.0
+	refresh_glyph.anchor_top = 0.5
+	refresh_glyph.anchor_bottom = 0.5
+	refresh_glyph.offset_left = -REFRESH_ICON_SIZE - 34.0
+	refresh_glyph.offset_right = -REFRESH_ICON_SIZE - 8.0
+	refresh_glyph.offset_top = -13.0
+	refresh_glyph.offset_bottom = 13.0
+	title.add_child(refresh_glyph)
+	if InputDeviceManager:
+		InputDeviceManager.device_changed.connect(func(_d): _update_refresh_glyph())
+	_update_refresh_glyph()
+
+func _update_refresh_glyph():
+	if refresh_glyph:
+		refresh_glyph.visible = InputDeviceManager != null \
+			and InputDeviceManager.current_device == InputDeviceManager.DeviceType.GAMEPAD
+
+func _handle_refresh_input(event, viewport) -> bool:
+	if event.is_action_pressed("interact") and not event.is_echo():
+		_on_refresh_pressed()
+		viewport.set_input_as_handled()
+		return true
+	return false
+
+func _on_refresh_pressed():
+	"""Swap the open commission slots for other hall of fame paintings. Completed ones and the
+	one being painted stay put."""
+	_spin_refresh_icon()
+	if not MissionManager.reshuffle_open_hall_of_fame_slots():
+		return
+	if button_hit_sound:
+		button_hit_sound.play()
+	_stop_replay()
+	if showing_results:
+		_hide_results_view()
+	var keep := selected_mission
+	_populate_mission_list()
+	var kept_index := MissionManager.available_missions.find(keep)
+	if kept_index >= 0:
+		selected_index = kept_index
+	selected_index = clampi(selected_index, 0, maxi(MissionManager.available_missions.size() - 1, 0))
+	_update_selection()
+	_update_stats_display()
+
+func _spin_refresh_icon():
+	if not refresh_button:
+		return
+	if _refresh_tween and _refresh_tween.is_valid():
+		_refresh_tween.kill()
+	refresh_button.rotation = 0.0
+	_refresh_tween = create_tween()
+	_refresh_tween.tween_property(refresh_button, "rotation", -TAU, 0.4).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
