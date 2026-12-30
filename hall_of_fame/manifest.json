@@ -1,5 +1,25 @@
 [
   {
+    "id": "f26acbee-8b6c-4612-9b39-8d5e9839a75d",
+    "title": "caravan",
+    "artistName": "oxide green (chrome)",
+    "artistStatement": null,
+    "createdAt": "2026-12-29T04:15:43.322Z",
+    "glb": "caravan-f26acbee.glb",
+    "png": "caravan-f26acbee.png",
+    "recording": "caravan-f26acbee_recording.json"
+  },
+  {
+    "id": "ac48542f-aeac-436d-89d1-accae459d65d",
+    "title": "red cyber diva",
+    "artistName": "Loluci<3",
+    "artistStatement": "teto takeover",
+    "createdAt": "2026-12-27T20:59:23.729Z",
+    "glb": "red-cyber-diva-ac48542f.glb",
+    "png": "red-cyber-diva-ac48542f.png",
+    "recording": "red-cyber-diva-ac48542f_recording.json"
+  },
+  {
     "id": "6e580cbd-ff13-4721-8edd-7b27d157f838",
     "title": "Untitled",
     "artistName": "BrutalBuddy",
