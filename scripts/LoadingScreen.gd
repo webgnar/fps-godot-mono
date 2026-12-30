@@ -67,6 +67,9 @@ const WARM_TIMEOUT: float = 240.0
 const RESTORE_START_WAIT: float = 1.0    ## Seconds to wait for the save restore to start
 const RESTORE_TIMEOUT: float = 60.0      ## Never wait longer than this for it to finish
 const MAX_WARM_MATERIALS: int = 1500
+const WORLD_SCENE := "res://scenes/world.tscn"
+const HALL_OF_FAME_MANIFEST := "res://hall_of_fame/manifest.json"  ## HallOfFameGallery.MANIFEST_PATH
+const SIDE_LOAD_THREADS: int = 2          ## Workers reading the hall of fame's paintings during the load
 
 # Some sticker PNGs have a faint near-transparent border that reads as a thin
 # box on black, so drop pixels under 10% alpha
@@ -103,6 +106,9 @@ var _last_frame_us: int = 0
 var _3d_was_disabled: bool = false
 var _3d_held_off: bool = false
 var _paused_views: Dictionary = {}  ## The scene's own 3D views (mirrors...) -> their update mode
+var _held_probes: Dictionary = {}  ## The scene's reflection probes -> [cull_mask, update_mode] they came with
+var _side_task: int = -1        ## Workers reading files the scene loads by path in _ready
+var _side_loaded: Array = []    ## What it read, kept in the cache until the reveal
 
 func _ready() -> void:
 	layer = 110  # Above SceneTransition (100)
@@ -200,11 +206,13 @@ func load_scene(scene_path: String) -> void:
 	# 1. Background-thread load
 	_load_progress = 0.0
 	begin_preload(scene_path)
+	_start_side_load(scene_path)
 	var progress := []
 	while ResourceLoader.load_threaded_get_status(scene_path, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		if not progress.is_empty():
 			_load_progress = progress[0]
 		await get_tree().process_frame
+	await _wait_for_side_load()
 	var scene = ResourceLoader.load_threaded_get(scene_path) as PackedScene
 	if scene == null:
 		push_error("LoadingScreen: Failed to load scene: %s" % scene_path)
@@ -228,6 +236,7 @@ func load_scene(scene_path: String) -> void:
 	# everything the player can see at once, and the stickers stop dead.
 	_hold_3d_off()
 	_pause_scene_views(instance)
+	_hold_probes(instance)
 	var restore_done := [false]
 	if WorldStateManager:
 		WorldStateManager.restore_finished.connect(func(): restore_done[0] = true, CONNECT_ONE_SHOT)
@@ -257,6 +266,7 @@ func load_scene(scene_path: String) -> void:
 	phase_at = _log_phase(timings, "material warm-up (%d)" % warmed, phase_at)
 	_release_3d()  # In case there was nothing to warm up
 	_resume_scene_views()
+	_release_probes()
 
 	# Then look all the way around the player for anything still uncompiled
 	_set_phase("shader sweep")
@@ -316,10 +326,60 @@ func _save_expected_time(seconds: float) -> void:
 	stats.set_value("timing", "last_load_seconds", seconds)
 	stats.save(STATS_PATH)
 
+func _start_side_load(scene_path: String) -> void:
+	"""The hall of fame loads its paintings by path in _ready, one after another on the
+	main thread, in the same frame the world switches on (73 images: ~1.9 s frozen in the
+	cloud). Read them on two worker threads now, alongside the scene, so _ready finds them
+	in the cache. Each is a plain image with no dependencies and none is a dependency of
+	the scene, so these never wait on (or for) the scene's own loader (see begin_preload)."""
+	if _side_task != -1 or scene_path != WORLD_SCENE:
+		return
+	var paths := _hall_of_fame_paths()
+	if paths.is_empty():
+		return
+	# High priority: low-priority workers are few (one on a 4-core machine) and the
+	# scene's loader already holds one, so it would only start once the scene is done
+	var loaded := _side_loaded
+	var lock := Mutex.new()
+	_side_task = WorkerThreadPool.add_group_task(func(index: int):
+		var resource = ResourceLoader.load(paths[index])
+		if resource:
+			lock.lock()
+			loaded.append(resource)
+			lock.unlock(), paths.size(), SIDE_LOAD_THREADS, true, "LoadingScreen side load")
+
+func _hall_of_fame_paths() -> PackedStringArray:
+	"""The images HallOfFameGallery._ready loads, from its manifest. Read here rather than
+	through that class: naming it would load its script (and its preloaded scenes) at boot,
+	or on the main thread while the scene's loader is reading the same files."""
+	var paths := PackedStringArray()
+	if not FileAccess.file_exists(HALL_OF_FAME_MANIFEST):
+		return paths
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(HALL_OF_FAME_MANIFEST))
+	if typeof(data) != TYPE_ARRAY:
+		return paths
+	for entry: Variant in data:
+		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("png", "")) != "":
+			var path: String = HALL_OF_FAME_MANIFEST.get_base_dir().path_join(str(entry["png"]))
+			if ResourceLoader.exists(path):
+				paths.append(path)
+	return paths
+
+func _wait_for_side_load() -> void:
+	if _side_task == -1:
+		return
+	while not WorkerThreadPool.is_group_task_completed(_side_task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_group_task_completion(_side_task)
+	_side_task = -1
+
 func _finish(input_was_enabled: bool) -> void:
+	await _wait_for_side_load()  # A failed load can get here with the worker still reading
+	_side_loaded.clear()
 	AudioServer.set_bus_mute(0, _was_muted)
 	_release_3d()
 	_resume_scene_views()
+	_release_probes()
 	_phase = ""
 	CameraManager.set_player_input(input_was_enabled)
 	SceneTransition.is_transitioning = false
@@ -407,6 +467,26 @@ func _resume_scene_views() -> void:
 			view.render_target_update_mode = _paused_views[view]
 	_paused_views.clear()
 
+func _hold_probes(scene: Node) -> void:
+	"""A reflection probe draws the whole room into itself (six views) as soon as it is
+	in the world, even with 3D drawing off, and again once the warm-up hands it back.
+	Until then it sees only the warm-up's borrowed layer, so it draws the room once, at
+	the end, with every material already compiled."""
+	_held_probes.clear()
+	var bit = 1 << (WARM_LAYER - 1)
+	for node in scene.find_children("*", "ReflectionProbe", true, false):
+		var probe := node as ReflectionProbe
+		_held_probes[probe] = [probe.cull_mask, probe.update_mode]
+		probe.cull_mask = bit
+
+func _release_probes() -> void:
+	"""Give back any probe the warm-up didn't (hidden ones, or no warm-up at all)"""
+	for probe in _held_probes:
+		if is_instance_valid(probe):
+			probe.cull_mask = _held_probes[probe][0]
+			probe.update_mode = _held_probes[probe][1]
+	_held_probes.clear()
+
 func _warm_up_materials() -> int:
 	"""Show the camera one object for each distinct look in the world
 	(material, mesh format, lightmapped or not...), with everything else hidden
@@ -435,7 +515,9 @@ func _warm_up_materials() -> int:
 	var probes := {}
 	for node in lit:
 		if node is ReflectionProbe:
-			probes[node] = [node.cull_mask, node.update_mode]
+			# Held since before the scene went in (see _hold_probes): keep its own settings
+			probes[node] = _held_probes.get(node, [node.cull_mask, node.update_mode])
+			_held_probes.erase(node)
 			node.cull_mask = bit
 			node.update_mode = ReflectionProbe.UPDATE_ALWAYS
 
