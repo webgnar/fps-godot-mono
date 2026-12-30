@@ -343,9 +343,9 @@ func _speed_name() -> String:
 func text_for(kind: String) -> String:
 	match kind:
 		"mode":
-			return "Mode: %s (turn)" % MODE_NAMES[mode]
+			return "Mode: %s" % MODE_NAMES[mode]
 		"speed":
-			return "Speed: %s (turn)" % _speed_name()
+			return "Speed: %s" % _speed_name()
 	return status_text()
 
 
