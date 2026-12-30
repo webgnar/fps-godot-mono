@@ -288,14 +288,16 @@ func _transition_to_game(scene_path: String, wipe_data: bool) -> void:
 	if camera_anim.animation_finished.is_connected(_on_camera_animation_finished):
 		camera_anim.animation_finished.disconnect(_on_camera_animation_finished)
 
-	# Play move in forward as the exit animation
-	camera_anim.play("move in")
+	# Glide from wherever the pan is right now to the end of "move in".
+	# Playing "move in" directly snapped the camera's yaw back to centre on
+	# the first frame (the pan swings it up to ~24 degrees either side).
+	var exit_tween := _start_camera_exit_glide()
 
 	# Play character exit concurrently
 	if character and character.has_method("play_exit_animation"):
 		character.play_exit_animation()
 
-	await camera_anim.animation_finished
+	await exit_tween.finished
 
 	# Reset UIManager to GAMEPLAY so mouse capture and camera input work in the world scene
 	# (UIManager._ready() only runs once on first launch; this handles returning from title)
@@ -402,6 +404,34 @@ func _delete_directory_recursive(path: String):
 
 	# Remove the directory itself
 	DirAccess.remove_absolute(path)
+
+func _start_camera_exit_glide() -> Tween:
+	"""Ease the camera from its current pan pose to the final "move in" pose."""
+	var anim: Animation = camera_anim.get_animation("move in")
+	var duration: float = anim.length
+	var end_pos: Vector3 = camera.position
+	var end_rot: Vector3 = camera.rotation
+	var pos_track := anim.find_track(NodePath(".:position"), Animation.TYPE_VALUE)
+	if pos_track != -1:
+		end_pos = anim.value_track_interpolate(pos_track, duration)
+	var rot_track := anim.find_track(NodePath(".:rotation"), Animation.TYPE_VALUE)
+	if rot_track != -1:
+		end_rot = anim.value_track_interpolate(rot_track, duration)
+
+	# Freeze the pan where it is so it doesn't fight the tween
+	camera_anim.stop(true)
+
+	var start_pos: Vector3 = camera.position
+	var start_quat: Quaternion = camera.quaternion
+	var end_quat := Quaternion.from_euler(end_rot)
+
+	var tween := create_tween()
+	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_method(func(t: float) -> void:
+		camera.position = start_pos.lerp(end_pos, t)
+		camera.quaternion = start_quat.slerp(end_quat, t)
+	, 0.0, 1.0, duration)
+	return tween
 
 func _on_camera_animation_finished(anim_name: String):
 	if anim_name == "move in":
