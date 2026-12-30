@@ -1,13 +1,13 @@
 class_name PlotterParts
 extends RefCounted
 
-## The paint plotter's parts, as sold in the shop (ShopManager adds them to
-## its catalog). Each one is a real part of a hanging two-belt plotter
+## The paint plotter as sold in the shop (WHOLE, which ShopManager adds to its
+## catalog), and the parts it's built from: the real parts of a two-belt plotter
 ## (polargraph) built to the simulator's specs: 1830 x 1220 mm canvas, motors
 ## 2440 mm apart and 450 mm above it, NEMA 17 steppers at 1/16 microstepping
 ## on GT2 20-tooth pulleys, servo pen lift (the game shows the frame at 2x,
-## see PaintPlotterModel.GAME_SCALE). Each part shows up on the studio's
-## south wall when it's bought; the machine paints once every part is in.
+## see PaintPlotterModel.GAME_SCALE). The whole machine shows up on the
+## studio's south wall when it's bought, and nothing is there before that.
 
 ## Master switch: false takes the whole plotter out of the game (the shop
 ## item and the machine on the wall). Turned on for the end-of-December update
@@ -16,33 +16,18 @@ const ENABLED := true
 
 ## What the shop sells: the whole machine in one purchase (zack, 2026-12-29:
 ## "sell it as a whole apparatus in the shop instead of individual parts").
-## Buying it installs every part in PARTS at once. Shop drawing (zack's):
+## A save owns the machine only if it bought this. Shop drawing (zack's):
 ## sprites/shop_previews/paint_plotter.png. Description in zack's words.
-## Its price is lowered by what a save already paid for the blueprints and
-## parts sold before, see ShopManager.get_price.
 const WHOLE := {
 	"id": "paint_plotter",
 	"display_name": "Paint Plotter",
 	"title": "Paint Plotter",
 	"description": "A drawing machine automaton. With the sticker array converted into vector- this machine can actually chip away at work in the studio... for the rest of eternity... how it switches colors by itself is beyond human knowledge.",
 	"price": 3700,
-	"no_prop": true,
 }
 
-## No longer sold (2026-12-29). Kept so saves that bought them before are
-## credited for them (ShopManager.get_price), and so their ids stay known.
-const BLUEPRINTS := {
-	"id": "plotter_blueprints",
-	"display_name": "Plotter Blueprints",
-	"title": "Paint Plotter Blueprints",
-	"description": "Plans for a hanging two-belt paint plotter (a polargraph).",
-	"price": 250,
-	"no_prop": true,
-}
-
-## The 13 real parts the machine is built from. Not sold one by one any more:
-## buying WHOLE installs all of them, and each one is still its own shop prop
-## on the wall (so a save that bought some of them before still shows those).
+## The 13 real parts the machine is built from, for reference and to build it
+## (PaintPlotter, one node each). They aren't sold on their own.
 const PARTS: Array = [
 	{
 		"id": "plotter_rail",
@@ -142,26 +127,7 @@ static func ids() -> Array:
 	return PARTS.map(func(p): return p.id)
 
 
-static func is_part(item_id: String) -> bool:
-	return item_id.begins_with("plotter_")
-
-
-## Any shop id that belongs to the plotter (the whole machine, its parts, the
-## old blueprints and test kit).
+## Any shop id that belongs to the plotter (the whole machine, and the parts,
+## blueprints and test kit that early December test saves may have).
 static func is_plotter_item(item_id: String) -> bool:
 	return item_id == WHOLE.id or item_id.begins_with("plotter_")
-
-
-## Parts still to buy, by id (empty once the machine is complete).
-static func missing() -> Array:
-	# Looked up by path, so this file still compiles in the bare tool projects
-	var wsm: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("WorldStateManager")
-	var owned: Array = wsm.get_purchased_items() if wsm else []
-	return ids().filter(func(id): return not owned.has(id))
-
-
-static func display_name(item_id: String) -> String:
-	for p in PARTS:
-		if p.id == item_id:
-			return p.title
-	return item_id

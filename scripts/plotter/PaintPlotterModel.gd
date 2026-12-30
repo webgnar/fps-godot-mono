@@ -31,8 +31,10 @@ const PSU_POS := Vector3(0.32, CANVAS_TOP + 0.24, 0.0)
 ## Control box (mode + speed dials) beside the canvas's left edge, at hand height
 const CONTROL_BOX_POS := Vector3(-CANVAS_W * 0.5 - 0.155, 1.40, 0.0)
 ## The studio's wall outlet the power supply plugs into (south wall, under
-## the canvas's right corner), machine space
-const OUTLET_POS := Vector3(0.98, 0.60, 0.0)
+## the canvas, world x -0.93), machine space: goes with where PaintPlotter is
+## in world.tscn. The machine is centred at x -0.5 so its whole left end (rail,
+## motor, belts, cables) clears the HVAC duct that enters the wall at x 2.21-2.50
+const OUTLET_POS := Vector3(0.43, 0.60, 0.0)
 
 # Materials, shared
 static var _mats := {}
@@ -407,7 +409,7 @@ static func build_wiring(root: Node3D) -> void:
 		], 0.0025, "cable")
 	# 12 V lead PSU -> controller
 	cable(root, [PSU_POS + Vector3(-0.048, 0.01, 0.045), PSU_POS + Vector3(-0.06, 0.05, 0.02), c + Vector3(-0.035, 0.05, 0.02), c + Vector3(-0.035, -0.031, 0.02)], 0.002, "cable")
-	# Mains lead down the wall to the outlet under the canvas's right corner
+	# Mains lead down the wall to the outlet under the canvas
 	var o := OUTLET_POS
 	cable(root, [PSU_POS + Vector3(-0.048, -0.02, 0.045), PSU_POS + Vector3(-0.03, -0.06, 0.01),
 		Vector3(o.x, PSU_POS.y - 0.06, 0.01), Vector3(o.x, o.y + 0.08, 0.01), Vector3(o.x + 0.015, o.y + 0.01, 0.03)], 0.003, "cable")

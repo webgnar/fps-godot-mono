@@ -49,11 +49,10 @@ var painting_system: PaintingSystem2D
 var _parts := {}             ## part id -> Node3D root
 var _complete := false
 var _canvas_mesh: MeshInstance3D
-var _status_switch: Node     ## on the canvas while parts are missing
 var _mode_switch: Node
 var _speed_switch: Node
-var _status_body: StaticBody3D
 var _live_body: StaticBody3D
+var _live_viewport: SubViewport
 var _panel_label: Label3D
 
 # Painting state
@@ -97,6 +96,13 @@ func _ready() -> void:
 		# Switched off for now: no machine, no canvas, nothing to interact with
 		queue_free()
 		return
+	# One shop prop, like everything else the shop sells: WorldSetup hides it
+	# before the first frame, and ShopManager shows it when it's bought or when
+	# a save that owns it has loaded. Hidden from the start, so it can never
+	# show by accident.
+	add_to_group("shop_prop")
+	set_meta("shop_item_id", PlotterParts.WHOLE.id)
+	visible = false
 	_build_parts()
 	renderer = StrokeRenderer.new(machine.canvas_size, PX_PER_MM, MARKER_MM)
 	renderer.paper = PaintPlotterModel.mat("canvas").albedo_color
@@ -107,10 +113,8 @@ func _ready() -> void:
 	# Belt length from motor over the pulley to the counterweight clamp, per side
 	var far := machine.xy_to_lengths(Vector2(machine.canvas_size.x, machine.canvas_size.y))
 	_belt_slack = maxf(far.x, far.y) * 0.001 * PaintPlotterModel.GAME_SCALE + 0.12
-	_load_state()
-	if has_node("/root/ShopManager"):
-		ShopManager.item_purchased.connect(_on_item_purchased)
-	_refresh_complete()
+	renderer.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	visibility_changed.connect(_on_shown)
 	_update_rig()
 
 
@@ -147,10 +151,6 @@ func _build_parts() -> void:
 	for id in PlotterParts.ids():
 		var root := Node3D.new()
 		root.name = id
-		# Hidden until bought: WorldSetup hides every shop_prop before the first
-		# frame and ShopManager reveals the ones owned
-		root.add_to_group("shop_prop")
-		root.set_meta("shop_item_id", id)
 		add_child(root)
 		builders[id].call(root)
 		_parts[id] = root
@@ -177,16 +177,6 @@ func _build_parts() -> void:
 	}
 	_panel_label = _parts["plotter_controller"].get_node("ControlBox/Display")
 	var switch_script := preload("res://scripts/plotter/PaintPlotterSwitch.gd")
-	# Interact on the canvas board while parts are missing: what's still needed
-	var board: MeshInstance3D = _parts["plotter_rail"].get_node("CanvasBoard")
-	var holder := Node3D.new()
-	holder.name = "StatusInteract"
-	_parts["plotter_rail"].add_child(holder)
-	_status_body = _interact_body(holder, Vector3(PaintPlotterModel.CANVAS_W, PaintPlotterModel.CANVAS_H, 0.03), board.position)
-	_status_switch = switch_script.new()
-	_status_switch.plotter = self
-	_status_switch.kind = "status"
-	holder.add_child(_status_switch)
 	# The two dials
 	for kind in ["mode", "speed"]:
 		var knob: Node3D = _parts["plotter_controller"].get_node("ControlBox/%sKnob" % kind.capitalize())
@@ -242,8 +232,9 @@ func _build_live_canvas() -> void:
 	vp.size = size_px
 	vp.transparent_bg = true
 	vp.disable_3d = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED   # until it's owned
 	add_child(vp)
+	_live_viewport = vp
 	var plane := MeshInstance3D.new()
 	plane.name = "LivePlane"
 	var pm := PlaneMesh.new()
@@ -256,7 +247,7 @@ func _build_live_canvas() -> void:
 	_parts["plotter_rail"].add_child(plane)
 	_live_body = StaticBody3D.new()
 	_live_body.add_to_group("2d_painting_canvas")
-	_live_body.collision_layer = 0   # live once the machine is complete
+	_live_body.collision_layer = 0   # live once the machine is owned
 	_live_body.collision_mask = 0
 	var shape := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
@@ -286,26 +277,21 @@ func _build_live_canvas() -> void:
 		PaintingModeManager.register_extra_2d_system(ps)
 
 
-func _on_item_purchased(item_id: String) -> void:
-	if PlotterParts.is_part(item_id):
-		_refresh_complete()
-		_update_rig()
-
-
-func _refresh_complete() -> void:
-	var was := _complete
-	_complete = PlotterParts.missing().is_empty()
-	if _complete and not was and speed_index == 0 and not FileAccess.file_exists(SAVE_STATE):
-		speed_index = DEFAULT_SPEED_INDEX   # switches itself on the first time it's finished
-	# While parts are missing the canvas tells you what's needed; once it's
-	# complete the canvas takes stickers instead
-	_status_body.collision_layer = 0 if _complete else 8
-	_live_body.collision_layer = 4 if _complete else 0
+## The shop just showed the machine (bought, or a loaded save owns it): this,
+## not _ready, is when it wakes up, because saves load after _ready.
+func _on_shown() -> void:
+	if _complete or not visible:
+		return
+	_complete = true
+	_load_state()
+	if not FileAccess.file_exists(SAVE_STATE):
+		speed_index = DEFAULT_SPEED_INDEX   # switches itself on the first time
+	renderer.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	renderer.clear()   # lay the saved painting (or bare canvas) down
+	_live_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_live_body.collision_layer = 4   # the canvas takes stickers
 	_update_texts()
-
-
-func missing_parts() -> Array:
-	return PlotterParts.missing()
+	_update_rig()
 
 
 func is_complete() -> bool:
@@ -355,12 +341,6 @@ func _speed_name() -> String:
 
 
 func text_for(kind: String) -> String:
-	if not _complete:
-		var missing := PlotterParts.missing()
-		var have := PlotterParts.PARTS.size() - missing.size()
-		# Only a save from when parts were sold one by one gets here: the
-		# shop's Paint Plotter (cheaper by what was paid) finishes it
-		return "Paint plotter: %d of %d parts in. Buy the Paint Plotter in the shop to finish it" % [have, PlotterParts.PARTS.size()]
 	match kind:
 		"mode":
 			return "Mode: %s (turn)" % MODE_NAMES[mode]
@@ -370,16 +350,12 @@ func text_for(kind: String) -> String:
 
 
 func status_text() -> String:
-	if not _complete:
-		return text_for("status")
 	var waiting := _live.size() + _planned.filter(func(p): return p.live).size()
 	var queued := ", %d stamped waiting" % waiting if waiting > 0 else ""
 	return "Plotter: %s, %s. Round %d, %d stickers, %s painted%s" % [MODE_NAMES[mode], _speed_name(), maxi(_round, 1), _painted.size(), _duration(_machine_s), queued]
 
 
 func _update_texts() -> void:
-	if _status_switch:
-		_status_switch.interaction_text = text_for("status")
 	if _mode_switch:
 		_mode_switch.interaction_text = text_for("mode")
 	if _speed_switch:
@@ -475,11 +451,11 @@ func _remove_ghost(layer: PlacedLayer2D) -> void:
 
 func _process(delta: float) -> void:
 	_poll_task()
-	# Only redraw the canvas while ink is going down (or it's being wiped)
-	var drawing := not renderer.is_ready() or (_complete and speed() > 0.0)
-	renderer.render_target_update_mode = SubViewport.UPDATE_ALWAYS if drawing else SubViewport.UPDATE_DISABLED
 	if not _complete:
 		return
+	# Only redraw the canvas while ink is going down (or it's being wiped)
+	var drawing := not renderer.is_ready() or speed() > 0.0
+	renderer.render_target_update_mode = SubViewport.UPDATE_ALWAYS if drawing else SubViewport.UPDATE_DISABLED
 	_save_timer += delta
 	if _save_timer >= SAVE_EVERY_S:
 		_save_timer = 0.0

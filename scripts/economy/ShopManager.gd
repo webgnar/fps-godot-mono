@@ -14,8 +14,8 @@ const _SPAWN_CHECK_RADII := {
 	"mirror": 2.0,           # large prop + palette stack child, against a wall
 	"customstickerbutton": 1.5,  # raised button with cylinder static body
 }
-# Paint plotter parts bolt onto the wall: no need to keep the player clear
-const _NO_SPAWN_CHECK_PREFIX := "plotter_"
+# These bolt onto the wall: no need to keep the player clear
+const _NO_SPAWN_CHECK: Array[String] = ["paint_plotter"]
 
 const _GALLERY_VISITOR_SCENE = preload("res://scenes/GalleryVisitor.tscn")
 # Approximate center of the gallery room floor (matches the pre-placed visitor position)
@@ -52,10 +52,9 @@ var _spawned_visitor_count: int = 0
 const PENCIL_ENABLED := false
 
 # Paint plotter (scripts/plotter/PlotterParts.gd, preloaded so the shop never
-# depends on the editor's class cache). Sold as one whole machine
-# (PlotterParts.WHOLE) that installs its 13 parts at once. The blueprints and
-# separate parts are no longer sold; saves that bought some get them credited
-# off the machine's price (get_price).
+# depends on the editor's class cache). Sold as one whole machine. The
+# blueprints and separate parts of early December 2026 were test items: saves
+# that have them don't own the machine.
 const _PLOTTER_PARTS = preload("res://scripts/plotter/PlotterParts.gd")
 # Master switch for the whole paint plotter (shop item and the machine on the
 # studio wall). Like the pencil, ownership stays in the save, so turning it
@@ -73,32 +72,6 @@ func is_disabled(item_id: String) -> bool:
 	return false
 
 
-func is_hidden_in_shop(item: Dictionary) -> bool:
-	"""Items in the catalog that the shop never lists (e.g. the plotter's parts,
-	which come with the whole machine), or that need another purchase first."""
-	if item.get("shop_hidden", false):
-		return true
-	var needs: String = item.get("requires", "")
-	return needs != "" and not is_purchased(needs)
-
-
-func get_price(item: Dictionary) -> int:
-	"""What the item costs this player now. The whole paint plotter is cheaper
-	by what this save already paid for its blueprints and parts back when they
-	were sold separately."""
-	var price: int = item["price"]
-	if item["id"] == _PLOTTER_PARTS.WHOLE.id:
-		var owned: Array = WorldStateManager.get_purchased_items()
-		var paid := 0
-		if owned.has(_PLOTTER_PARTS.BLUEPRINTS.id):
-			paid += _PLOTTER_PARTS.BLUEPRINTS.price
-		for part in _PLOTTER_PARTS.PARTS:
-			if owned.has(part.id):
-				paid += part.price
-		price = maxi(price - paid, 0)
-	return price
-
-
 func _ready() -> void:
 	_build_catalog()
 
@@ -114,14 +87,11 @@ func get_catalog() -> Array:
 
 func get_purchaseable_catalog() -> Array:
 	"""Returns only items that can be purchased (excludes always_present world objects)."""
-	return _catalog.filter(func(item): return not item.get("always_present", false) and not is_disabled(item["id"]) and not is_hidden_in_shop(item))
+	return _catalog.filter(func(item): return not item.get("always_present", false) and not is_disabled(item["id"]))
 
 
 func is_purchased(item_id: String) -> bool:
 	"""Check if an item has been purchased this session."""
-	if item_id == _PLOTTER_PARTS.WHOLE.id:
-		# A save that bought all 13 parts separately already owns the machine
-		return WorldStateManager.get_purchased_items().has(item_id) or _PLOTTER_PARTS.missing().is_empty()
 	return WorldStateManager.get_purchased_items().has(item_id)
 
 
@@ -158,10 +128,7 @@ func purchase(item_id: String) -> bool:
 	if is_disabled(item_id):
 		return false
 
-	if is_hidden_in_shop(item):
-		return false
-
-	var price := get_price(item)
+	var price: int = item["price"]
 	if not EconomyManager.can_afford(price):
 		return false
 
@@ -183,14 +150,6 @@ func purchase(item_id: String) -> bool:
 
 	item_purchased.emit(item_id)
 	print("ShopManager: Purchased '%s' for $%d" % [item["display_name"], price])
-
-	# The paint plotter: the whole machine installs every part at once
-	if item_id == _PLOTTER_PARTS.WHOLE.id:
-		for part_id in _PLOTTER_PARTS.ids():
-			if not is_purchased(part_id):
-				WorldStateManager.add_purchased_item(part_id)
-				_reveal_item_props(part_id)
-				item_purchased.emit(part_id)
 
 	# Achievement: Consciousness Creates Reality
 	if item_id == "customstickerbutton":
@@ -225,6 +184,9 @@ func reveal_purchased_items() -> void:
 	for item_id in WorldStateManager.get_purchased_items():
 		var item = _get_item(item_id)
 		if item.get("no_prop", false):
+			continue
+		# Plotter parts from when they were test items: nothing to show
+		if item.is_empty() and _PLOTTER_PARTS.is_plotter_item(item_id):
 			continue
 		# Owned but switched off (e.g. the pencil): keep it hidden, keep the ownership
 		if is_disabled(item_id):
@@ -298,7 +260,7 @@ func is_player_blocking_spawn(item_id: String) -> bool:
 	if not is_instance_valid(player):
 		return false
 	var player_pos: Vector3 = player.global_position
-	if item_id.begins_with(_NO_SPAWN_CHECK_PREFIX):
+	if item_id in _NO_SPAWN_CHECK:
 		return false
 	for node in get_tree().get_nodes_in_group("shop_prop"):
 		if node.get_meta("shop_item_id", "") == item_id:
@@ -652,17 +614,8 @@ func _build_catalog() -> void:
 			"price": 2500,
 		},
 	]
-	# The paint plotter: sold whole. Its parts stay in the catalog, unlisted,
-	# because each one is its own prop on the wall (see PlotterParts)
+	# The paint plotter, sold whole (see PlotterParts)
 	_catalog.append(_PLOTTER_PARTS.WHOLE.duplicate())
-	# No longer sold, but old saves own it: known, unlisted, nothing to show
-	var blueprints: Dictionary = _PLOTTER_PARTS.BLUEPRINTS.duplicate()
-	blueprints["shop_hidden"] = true
-	_catalog.append(blueprints)
-	for part in _PLOTTER_PARTS.PARTS:
-		var entry: Dictionary = part.duplicate()
-		entry["shop_hidden"] = true
-		_catalog.append(entry)
 	_apply_desc_keys()
 
 

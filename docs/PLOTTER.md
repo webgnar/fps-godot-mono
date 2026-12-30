@@ -110,21 +110,21 @@ canvas; paint goes down stroke by stroke in machine time.
 ## In the game: the buildable paint plotter
 
 The shop sells the machine whole (`paint_plotter`, "Paint Plotter",
-$3,700; zack, 2026-12-29). Buying it installs all 13 real parts below at
-once, and the machine starts painting. The parts are no longer sold one by
-one: they stay in the catalog unlisted (`shop_hidden`) because each is its
-own prop on the wall. A save that bought the blueprints or some parts back
-when they were sold separately keeps them, and the Paint Plotter costs that
-much less (`ShopManager.get_price`); a save with all 13 already owns it.
-`PlotterParts.ENABLED` is the master switch (false = no shop item, no
-machine). Shop drawing (zack's): `sprites/shop_previews/paint_plotter.png`.
+$3,700; zack, 2026-12-29). It's one shop prop like any other: nothing is on
+the wall and there's no prompt until it's bought, then the whole machine
+appears and works. `PaintPlotter` wakes up when ShopManager shows it, which is
+when it's bought or when a save that owns it has finished loading (saves load
+after `_ready`, so ownership can't be checked there). The blueprints, parts
+and test kit from early December were test items: a save that has them doesn't
+own the machine. `PlotterParts.ENABLED` is the master switch (false = no shop
+item, no machine). Shop drawing (zack's):
+`sprites/shop_previews/paint_plotter.png`.
 
 The machine hangs on the art studio's south end wall
 (`scenes/plotter/PaintPlotter.tscn`, instanced in `scenes/world.tscn` as
 `PaintPlotter`).
 
-The parts it's built from (prices are what they were sold for, now the
-credit an old save gets for each):
+The parts it's built from (prices are rough, they aren't sold on their own):
 
 | Shop id | Part | Price |
 |---|---|---|
@@ -145,7 +145,7 @@ credit an old save gets for each):
 - `PlotterParts`: the whole-machine shop item and the part list
   (ShopManager appends both to its catalog).
 - `PaintPlotterModel`: every part built from primitives at real size, one
-  Node3D per part (group `shop_prop`, meta `shop_item_id`). Machine space:
+  Node3D per part. Machine space:
   origin on the wall face at floor level, +x right as you face the wall, +z
   out of the wall. In the game the frame is shown at `GAME_SCALE` (2×) its
   real size: canvas 3.66 × 2.44 m, 0.80–3.24 m off the floor, motors 0.9 m
@@ -163,8 +163,6 @@ credit an old save gets for each):
   follow it, and the marker in the gondola takes the colour being painted.
   A colour change parks the machine for 60 s. Every layer is painted, even
   ones later stickers bury.
-- Interact on the canvas while parts are missing: how many are in and
-  what's still needed.
 - Control box (comes with the controller, left of the canvas at hand
   height): a little retro green-on-black screen and two dials.
   - Mode dial: Live, Studio, Hall of Fame, Aerial Map.

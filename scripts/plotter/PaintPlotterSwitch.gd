@@ -1,11 +1,10 @@
 extends InteractionComponent
 
-## Interact points on the paint plotter (PaintPlotter): the canvas while
-## parts are missing ("status": what's still needed), and the control box's
-## two dials once it's built ("mode": what it paints, "speed": time-lapse).
+## The two dials on the paint plotter's control box (PaintPlotter): "mode"
+## (what it paints) and "speed" (time-lapse).
 
 var plotter: Node
-var kind := "status"
+var kind := "mode"
 
 
 func _on_ready() -> void:
