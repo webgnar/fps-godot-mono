@@ -67,6 +67,9 @@ const WARM_TIMEOUT: float = 240.0
 const RESTORE_START_WAIT: float = 1.0    ## Seconds to wait for the save restore to start
 const RESTORE_TIMEOUT: float = 60.0      ## Never wait longer than this for it to finish
 const MAX_WARM_MATERIALS: int = 1500
+const WORLD_SCENE := "res://scenes/world.tscn"
+const HALL_OF_FAME_MANIFEST := "res://hall_of_fame/manifest.json"  ## HallOfFameGallery.MANIFEST_PATH
+const SIDE_LOAD_THREADS: int = 2          ## Most workers reading the hall of fame's paintings during the load
 
 # Some sticker PNGs have a faint near-transparent border that reads as a thin
 # box on black, so drop pixels under 10% alpha
@@ -103,6 +106,8 @@ var _last_frame_us: int = 0
 var _3d_was_disabled: bool = false
 var _3d_held_off: bool = false
 var _paused_views: Dictionary = {}  ## The scene's own 3D views (mirrors...) -> their update mode
+var _side_task: int = -1        ## Workers reading files the scene loads by path in _ready
+var _side_loaded: Array = []    ## What it read, kept in the cache until the scene is in
 
 func _ready() -> void:
 	layer = 110  # Above SceneTransition (100)
@@ -200,11 +205,13 @@ func load_scene(scene_path: String) -> void:
 	# 1. Background-thread load
 	_load_progress = 0.0
 	begin_preload(scene_path)
+	_start_side_load(scene_path)
 	var progress := []
 	while ResourceLoader.load_threaded_get_status(scene_path, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		if not progress.is_empty():
 			_load_progress = progress[0]
 		await get_tree().process_frame
+	await _wait_for_side_load()
 	var scene = ResourceLoader.load_threaded_get(scene_path) as PackedScene
 	if scene == null:
 		push_error("LoadingScreen: Failed to load scene: %s" % scene_path)
@@ -241,6 +248,8 @@ func load_scene(scene_path: String) -> void:
 		return
 	await get_tree().process_frame
 	await get_tree().process_frame
+	# The hall of fame has its paintings now: let go of the ones it didn't hang
+	_side_loaded.clear()
 	# In case the new scene's setup turned input back on, keep it off until revealed
 	CameraManager.set_player_input(false)
 	phase_at = _log_phase(timings, "enter tree", phase_at)
@@ -316,7 +325,62 @@ func _save_expected_time(seconds: float) -> void:
 	stats.set_value("timing", "last_load_seconds", seconds)
 	stats.save(STATS_PATH)
 
+func _start_side_load(scene_path: String) -> void:
+	"""The hall of fame loads its paintings by path in _ready, one after another on the
+	main thread, in the same frame the world switches on (73 images: ~1.9 s frozen in the
+	cloud). Read them on worker threads now, alongside the scene, so _ready finds them
+	in the cache (let go of right after, see load_scene). Each is a plain image with no
+	dependencies and none is a dependency of the scene, so these never wait on (or for)
+	the scene's own loader (see begin_preload)."""
+	if _side_task != -1 or scene_path != WORLD_SCENE:
+		return
+	var paths := _hall_of_fame_paths()
+	if paths.is_empty():
+		return
+	# High priority: low-priority workers are few (one on a 4-core machine) and the
+	# scene's loader already holds one, so it would only start once the scene is done
+	var loaded := _side_loaded
+	var lock := Mutex.new()
+	_side_task = WorkerThreadPool.add_group_task(func(index: int):
+		var resource = ResourceLoader.load(paths[index])
+		if resource:
+			lock.lock()
+			loaded.append(resource)
+			lock.unlock(), paths.size(), _side_load_threads(), true, "LoadingScreen side load")
+
+func _side_load_threads() -> int:
+	"""Two workers where there's room; one on a 2-3 thread machine, which has to keep
+	the scene's loader and the main thread going too"""
+	return clampi(OS.get_processor_count() - 2, 1, SIDE_LOAD_THREADS)
+
+func _hall_of_fame_paths() -> PackedStringArray:
+	"""The images HallOfFameGallery._ready loads, from its manifest. Read here rather than
+	through that class: naming it would load its script (and its preloaded scenes) at boot,
+	or on the main thread while the scene's loader is reading the same files."""
+	var paths := PackedStringArray()
+	if not FileAccess.file_exists(HALL_OF_FAME_MANIFEST):
+		return paths
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(HALL_OF_FAME_MANIFEST))
+	if typeof(data) != TYPE_ARRAY:
+		return paths
+	for entry: Variant in data:
+		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("png", "")) != "":
+			var path: String = HALL_OF_FAME_MANIFEST.get_base_dir().path_join(str(entry["png"]))
+			if ResourceLoader.exists(path):
+				paths.append(path)
+	return paths
+
+func _wait_for_side_load() -> void:
+	if _side_task == -1:
+		return
+	while not WorkerThreadPool.is_group_task_completed(_side_task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_group_task_completion(_side_task)
+	_side_task = -1
+
 func _finish(input_was_enabled: bool) -> void:
+	await _wait_for_side_load()  # A failed load can get here with the worker still reading
+	_side_loaded.clear()
 	AudioServer.set_bus_mute(0, _was_muted)
 	_release_3d()
 	_resume_scene_views()
