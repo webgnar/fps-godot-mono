@@ -1,5 +1,35 @@
 [
   {
+    "id": "6e87e96a-5c62-4478-9bea-e3df9bc74e91",
+    "title": "a Girl",
+    "artistName": "oxide green (chrome)",
+    "artistStatement": null,
+    "createdAt": "2026-12-31T03:03:27.779Z",
+    "glb": "a-girl-6e87e96a.glb",
+    "png": "a-girl-6e87e96a.png",
+    "recording": "a-girl-6e87e96a_recording.json"
+  },
+  {
+    "id": "dd520c2e-d228-4181-b20b-9dc7e4eeae56",
+    "title": "Work",
+    "artistName": "thebudda27",
+    "artistStatement": "a automated optical inspector is working on a production line",
+    "createdAt": "2026-12-30T23:17:29.597Z",
+    "glb": "work-dd520c2e.glb",
+    "png": "work-dd520c2e.png",
+    "recording": "work-dd520c2e_recording.json"
+  },
+  {
+    "id": "59d6c779-c7ab-4038-bce4-60f6d6c5efe1",
+    "title": "reach the sun",
+    "artistName": "oxide green (chrome)",
+    "artistStatement": null,
+    "createdAt": "2026-12-30T03:09:49.234Z",
+    "glb": "reach-the-sun-59d6c779.glb",
+    "png": "reach-the-sun-59d6c779.png",
+    "recording": "reach-the-sun-59d6c779_recording.json"
+  },
+  {
     "id": "207551ca-43e7-485a-98cc-618ac62f4111",
     "title": "The True Free Man",
     "artistName": "1Z4AK",
